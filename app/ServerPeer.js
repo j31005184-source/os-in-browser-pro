@@ -1,4 +1,4 @@
-import { acquire, resolvePreset, screenSize } from "./capture.js";
+import { acquire, onStatus, reportStatus, resolvePreset, screenSize } from "./capture.js";
 import {
 	CHANNEL,
 	channelName,
@@ -56,6 +56,7 @@ export default class ServerPeer extends RTCPeerConnection {
 	#lastBytes = null;
 	#disconnectedTimer = null;
 	#sampleCount = 0;
+	#stopStatus = null;
 
 	#remoteReady = deferred();
 
@@ -74,6 +75,17 @@ export default class ServerPeer extends RTCPeerConnection {
 
 		this.addEventListener("icecandidate", this.#onIceCandidate.bind(this));
 		this.addEventListener("connectionstatechange", this.#onConnectionStateChange.bind(this));
+
+		/*
+		 * What the capture is doing is the answer to the question the viewer
+		 * is actually asking ("why is there no picture?"), so it is sent
+		 * along with the signaling instead of only being written to a window
+		 * on the runner, which nobody can see.
+		 */
+		this.#stopStatus = onStatus((message) => this.#sendMessage("notice", message));
+
+		// What the capture already knows, for a viewer that arrives later.
+		reportStatus();
 
 		this.#init().catch((error) => {
 			console.error("Could not start the session:", error);
@@ -354,6 +366,9 @@ export default class ServerPeer extends RTCPeerConnection {
 			case "closed": {
 				this.#stopStats();
 				clearTimeout(this.#disconnectedTimer);
+
+				this.#stopStatus?.();
+				this.#stopStatus = null;
 
 				/*
 				 * A peer replaced by a newer one closes after the new peer

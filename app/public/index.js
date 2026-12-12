@@ -38,6 +38,7 @@ let started = false;
 let picture = false;
 let trouble = false;
 let message = "Connecting…";
+let notice = null;
 let lastStats = null;
 
 applySettings();
@@ -70,6 +71,7 @@ peer.addEventListener("state", ({ detail }) => {
 	 * A new connection starts with no track at all, and a stale picture
 	 * flag would let the page claim one that never arrives.
 	 */
+	if (detail.state === "connecting") notice = null;
 	if (detail.state === "connecting" || detail.state === "waiting") picture = false;
 
 	if (detail.state === "connected") trouble = false;
@@ -111,7 +113,19 @@ peer.addEventListener("stats", ({ detail }) => {
  * and only a change of the select asks it to do something else.
  */
 peer.addEventListener("hello", ({ detail }) => {
+	notice = null;
+
 	if (detail?.preset) controls.quality.value = detail.preset;
+});
+
+/*
+ * The runner's own words about the capture: the reason there is no picture,
+ * instead of a page that waits politely and says nothing.
+ */
+peer.addEventListener("notice", ({ detail }) => {
+	notice = detail;
+
+	render();
 });
 
 peer.addEventListener("bye", () => {
@@ -223,7 +237,7 @@ function render() {
 	overlay.hidden = started && !trouble && picture;
 	start.hidden = !picture;
 	start.textContent = started ? "Resume" : "Click to start";
-	status.textContent = message;
+	status.textContent = notice ?? message;
 
 	grab.hidden = !(started && overlay.hidden && !locked);
 

@@ -19,6 +19,7 @@ ways to break, and a picture you can play a game on.
 | Before | Now |
 | --- | --- |
 | The screen was captured at page load, with top-level `await`: one failure and the server never started | The server starts first; capture is retried until it works, and the page says why |
+| A capture that never succeeded left the page saying `waiting` for as long as the run lasted | The runner sends what the capture is doing to the page, and a request that never answers counts as a refusal after fifteen seconds |
 | `alert()` on every connection event blocked input and dropped pointer lock and full screen | One overlay and one status line, no blocking dialogs anywhere |
 | The video was muted by the browser and `play()` ran outside any gesture, so the first picture was sometimes black | The picture autoplays muted, and the click that starts the session turns the sound on |
 | A click's position was sent on a different channel than the movement before it, so clicks landed on a stale cursor | A button message carries its own position and is applied before the press |
@@ -87,7 +88,7 @@ Close the tab to end the session, or stop the workflow run. Press and hold
 
 | Input | What it does |
 | --- | --- |
-| `os` | `windows-latest`, `ubuntu-latest` or `macos-latest` |
+| `os` | `windows-latest`, `ubuntu-latest` or `macos-latest`. macOS needs a screen-recording grant that a runner can only be given by writing the TCC database, which the workflow tries and which some images forbid |
 | `username`, `password` | HTTP basic auth for the page and the socket |
 | `quality` | `gaming` (960×540, 60 fps), `low-latency` (720p60), `balanced` (900p60), `sharp` (1080p30) |
 | `fps` | `preset` keeps the preset's frame rate; 60, 90 or 120 lift the cap |
@@ -106,6 +107,10 @@ The app opens, captures your own screen and serves `http://localhost:8080`.
 Open it in a browser, sign in as `admin` / `admin` (`REMOTE_USER` and
 `REMOTE_PASS` change that), and drive your own machine. It is the fastest way
 to check that capture, input and audio work on a platform before a run.
+
+On a Mac the first capture asks for Screen Recording: click Allow. That click
+is exactly what a runner cannot make, which is why macOS is the one platform
+that may refuse a session outright.
 
 `npm run make` builds zips in `out/make/zip/`, and **Actions → Build** publishes
 the same three builds as a release.
@@ -141,7 +146,7 @@ the same three builds as a release.
 | The page loads but the picture stays black | The `Display capture` row on the runner's own window says why: usually no desktop session, or the display slept. |
 | Connected, and the page says "No video track has arrived" | The runner has nothing to send: its `Display capture` row and the `[encoder]` lines in the job log say why. |
 | Connected, with a video track, but 0 frames | The encoder never started. The job log's `[encoder]` line prints frames encoded and the reason it is limited; the page asks for a fresh keyframe by itself three times before giving up. |
-| Connected, frames and bitrate climb, picture is black | The runner is sending a black screen: on macOS that is the screen recording permission, which a headless runner cannot grant. Use `windows-latest` or `ubuntu-latest`. |
+| macOS says "macOS refused screen recording: a runner has nobody to click Allow" | The app cannot approve its own Screen Recording. The workflow tries to write the grant into the TCC database; where the image makes that database read-only there is no path, and `windows-latest` or `ubuntu-latest` is the desktop that works. |
 | "Waiting for the runner's display…" forever | Capture never succeeded; the same row has the error. |
 | Connected, but clicks do nothing | `native-apis` failed to load, which is logged at startup: the platform has no prebuilt addon. |
 | The picture is smooth, the mouse is not | The tunnel is fine and the encoder is busy: check `limited by` on the runner window. |
@@ -152,6 +157,11 @@ the same three builds as a release.
 
 - A job is capped at six hours by GitHub, and everyone shares the account's
   Actions minutes. Public repositories are free.
+- **macOS is the one platform that may refuse outright.** Screen capture there
+  needs the Screen Recording permission, the dialog needs somebody to click
+  Allow, and a runner has nobody. The workflow writes the grant into the TCC
+  database first, which works on an image that allows it and fails quietly on
+  one that does not — and then the page says so instead of waiting.
 - One viewer at a time, by design: two cursors on one pointer is not a
   feature.
 - The screen is a VM's screen. There is no GPU, so the encoder is software,

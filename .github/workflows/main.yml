@@ -334,6 +334,27 @@ jobs:
             Write-Warning "No loopback device, the desktop will run without sound: $_"
           }
 
+      # macOS will not let a process approve its own screen recording, and a
+      # runner has nobody to click the dialog. Writing the permission into
+      # the TCC database is the only way in, and it works only where the
+      # image allows that database to be written. When it does not, the
+      # session says so on the page instead of waiting.
+      - name: Grant screen recording (macOS)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          DB="/Library/Application Support/com.apple.TCC/TCC.db"
+
+          for CLIENT in com.github.Electron os-in-browser; do
+            sudo sqlite3 "${DB}" \
+              "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, policy_id, indirect_object_identifier_type, indirect_object_identifier, indirect_object_code_identity, flags, last_modified) VALUES ('kTCCServiceScreenCapture', '${CLIENT}', 0, 2, 2, 1, NULL, NULL, 0, 'UNUSED', NULL, 0, strftime('%s', 'now'));" \
+              || echo "The TCC database is read-only on this image: macOS will refuse the screen." >&2
+          done
+
+          sudo sqlite3 "${DB}" \
+            "SELECT client, auth_value FROM access WHERE service = 'kTCCServiceScreenCapture';" \
+            || true
+
       - name: Run remote desktop
         env:
           TUNNEL_URL: ${{ steps.tunnel.outputs.url }}

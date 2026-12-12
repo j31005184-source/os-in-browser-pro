@@ -7,6 +7,12 @@
  * seconds to start.
  */
 
+/*
+ * A capture request that never answers is treated as a refusal after this
+ * long: the page can then say why, instead of waiting for the run to end.
+ */
+const CAPTURE_TIMEOUT = 15000;
+
 export const PRESETS = Object.freeze({
 	/*
 	 * Gaming first: the whole job of this preset is a steady frame rate. A
@@ -51,11 +57,20 @@ const reporters = new Set();
 
 let current = null;
 let pending = null;
+let lastReport = null;
 
 export function onStatus(callback) {
 	reporters.add(callback);
 
 	return () => reporters.delete(callback);
+}
+
+/*
+ * A viewer that arrives long after the capture gave up still needs to know
+ * what happened, and the loop is not going to repeat itself just for it.
+ */
+export function reportStatus() {
+	if (lastReport) report(lastReport);
 }
 
 /*
@@ -92,10 +107,70 @@ async function attempt(preset) {
 		} catch (error) {
 			const wait = Math.min(1000 * tries, 5000);
 
-			report(`Capture failed (${error.name || "Error"}): ${error.message}. Retrying…`);
+			/*
+			 * The first few attempts are worth every line; a session that
+			 * cannot capture at all would otherwise write the same sentence
+			 * forever.
+			 */
+			if (tries <= 3 || tries % 12 === 0) report(explain(error, tries));
 
 			await new Promise((resolve) => setTimeout(resolve, wait));
 		}
+	}
+}
+
+function explain(error, tries) {
+	const name = error.name || "Error";
+
+	/*
+	 * macOS gives a process no way to grant itself Screen Recording: the
+	 * dialog needs somebody to click Allow, and a runner has nobody. Saying
+	 * that is worth more than the same refusal repeated every two seconds.
+	 */
+	if (platform() === "darwin" && tries >= 3) {
+		const label = name === "Error" ? "" : ` (${name})`;
+
+		return `macOS refused screen recording${label}: a runner has nobody to click Allow. Use windows-latest or ubuntu-latest.`;
+	}
+
+	return `Capture failed (${name}): ${error.message}. Retrying…`;
+}
+
+/*
+ * A capture request that never answers is the worst case: the page says
+ * "waiting" for as long as the run lasts, and nothing explains it. A request
+ * that is still pending after this long is treated as a refusal.
+ */
+function withTimeout(promise, ms, label) {
+	let timer = 0;
+	let timedOut = false;
+
+	const timeout = new Promise((resolve, reject) => {
+		timer = setTimeout(() => {
+			timedOut = true;
+
+			reject(new Error(`${label} did not answer within ${Math.round(ms / 1000)} seconds`));
+		}, ms);
+	});
+
+	promise
+		.then((value) => {
+			// A late answer would otherwise hold a screen capture open for
+			// the rest of the job.
+			if (!timedOut) return;
+
+			for (const track of value?.getTracks?.() ?? []) track.stop();
+		})
+		.catch(() => {});
+
+	return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+function platform() {
+	try {
+		return typeof process === "object" ? process.platform : "";
+	} catch {
+		return "";
 	}
 }
 
@@ -107,15 +182,23 @@ async function capture(preset) {
 	let stream;
 
 	try {
-		stream = await navigator.mediaDevices.getDisplayMedia({
-			video,
-			audio: { suppressLocalAudioPlayback: false }
-		});
+		stream = await withTimeout(
+			navigator.mediaDevices.getDisplayMedia({
+				video,
+				audio: { suppressLocalAudioPlayback: false }
+			}),
+			CAPTURE_TIMEOUT,
+			"getDisplayMedia"
+		);
 	} catch (error) {
 		// No loopback device: a desktop without sound is still a desktop.
 		report(`Audio unavailable (${error.name || "Error"}), capturing the screen only`);
 
-		stream = await navigator.mediaDevices.getDisplayMedia({ video, audio: false });
+		stream = await withTimeout(
+			navigator.mediaDevices.getDisplayMedia({ video, audio: false }),
+			CAPTURE_TIMEOUT,
+			"getDisplayMedia"
+		);
 	}
 
 	for (const track of stream.getTracks()) {
@@ -155,6 +238,8 @@ function describe(stream) {
 }
 
 function report(message) {
+	lastReport = message;
+
 	for (const callback of reporters) {
 		try {
 			callback(message);

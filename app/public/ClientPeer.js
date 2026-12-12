@@ -174,6 +174,10 @@ export default class ClientPeer extends EventTarget {
 				this.#restart(packet.message ?? "The runner asked to reconnect");
 				break;
 
+			case "notice":
+				this.dispatchEvent(new CustomEvent("notice", { detail: packet.message }));
+				break;
+
 			case "bye":
 				this.#stopped = true;
 				this.#closeSocket();
