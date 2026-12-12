@@ -355,6 +355,84 @@ jobs:
             "SELECT client, auth_value FROM access WHERE service = 'kTCCServiceScreenCapture';" \
             || true
 
+      # The other way to pre-approve a privacy permission without a person:
+      # the profile an MDM would send, installed from the command line, for
+      # the same two bundle ids as the database above.
+      - name: Grant screen recording by profile (macOS)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          PROFILE="${RUNNER_TEMP}/screen-recording.mobileconfig"
+
+          cat > "${PROFILE}" <<'PROFILE_END'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.TCC.configuration-profile-policy</string>
+			<key>PayloadIdentifier</key>
+			<string>com.remote-desktop.screen-recording</string>
+			<key>PayloadUUID</key>
+			<string>3f1c0e6a-1f0b-4b9a-9d6e-0f2a7c1b5d41</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadDisplayName</key>
+			<string>Screen recording</string>
+			<key>Services</key>
+			<dict>
+				<key>ScreenCapture</key>
+				<array>
+					<dict>
+						<key>Authorization</key>
+						<string>Allow</string>
+						<key>CodeRequirement</key>
+						<string>identifier "com.github.Electron"</string>
+						<key>Identifier</key>
+						<string>com.github.Electron</string>
+						<key>IdentifierType</key>
+						<string>BundleID</string>
+						<key>StaticCode</key>
+						<true/>
+					</dict>
+					<dict>
+						<key>Authorization</key>
+						<string>Allow</string>
+						<key>CodeRequirement</key>
+						<string>identifier "os-in-browser"</string>
+						<key>Identifier</key>
+						<string>os-in-browser</string>
+						<key>IdentifierType</key>
+						<string>BundleID</string>
+						<key>StaticCode</key>
+						<true/>
+					</dict>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadIdentifier</key>
+	<string>com.remote-desktop</string>
+	<key>PayloadUUID</key>
+	<string>9b7d2a44-6c51-4c0e-8a0e-4d3f6b2c1e77</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+	<key>PayloadDisplayName</key>
+	<string>Remote Desktop</string>
+</dict>
+</plist>
+PROFILE_END
+
+          sudo profiles install -path "${PROFILE}" \
+            || echo "The profile was refused on this image." >&2
+
+          sudo profiles list 2>/dev/null || true
+
       - name: Run remote desktop
         env:
           TUNNEL_URL: ${{ steps.tunnel.outputs.url }}

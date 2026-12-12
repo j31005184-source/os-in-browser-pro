@@ -159,6 +159,10 @@ function createWindow() {
 async function handleDisplayMedia(request, callback) {
 	const options = {};
 
+	console.log(
+		`[capture] the page asked for video=${request.videoRequested} audio=${request.audioRequested}`
+	);
+
 	if (request.audioRequested) {
 		// Loopback means "capture what the machine plays", not a microphone.
 		options.audio = "loopback";
@@ -177,8 +181,15 @@ async function handleDisplayMedia(request, callback) {
 			options.video =
 				sources.find((source) => source.display_id === primary) ??
 				sources[0];
+
+			console.log(
+				`[capture] ${sources.length} screen source(s), ` +
+				`using "${options.video?.name ?? "none"}" ` +
+				`(display id ${options.video?.display_id || "none"})`
+			);
 		} catch (error) {
-			console.error("Could not list screens:", error.message);
+			// This is where macOS refuses without Screen Recording.
+			console.error("[capture] could not list the screens:", error.message);
 		}
 	}
 

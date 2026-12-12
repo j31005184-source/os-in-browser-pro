@@ -15,6 +15,10 @@ let nativeApis = null;
 
 try {
 	nativeApis = require("native-apis");
+
+	// Into the log, because a session where the picture works and nothing
+	// moves is this line's absence or presence, and nothing else.
+	console.log(`native-apis loaded for ${process.platform}/${process.arch}`);
 } catch (error) {
 	// Without the addon the screen still streams, it just cannot be driven.
 	console.error("native-apis is unavailable:", error.message);

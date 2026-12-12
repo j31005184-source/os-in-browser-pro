@@ -45,6 +45,13 @@ view.codec.textContent = codec;
 onStatus((message) => {
 	view.capture.textContent = message;
 	view.capture.dataset.level = message.startsWith("Capturing") ? "good" : "warn";
+
+	/*
+	 * Into the job log as well. The dashboard is on the runner's screen,
+	 * which nobody can look at afterwards, and "why is there no picture?"
+	 * is a question that has to be answerable from the log.
+	 */
+	console.warn(message);
 });
 
 /*
@@ -52,6 +59,8 @@ onStatus((message) => {
  * there is still time to read the reason, and it makes the first click on
  * the link a picture instead of a four second wait.
  */
+console.log(`Starting on ${process.platform ?? "unknown"}, preset ${quality}${fps ? ` at ${fps} fps` : ""}`);
+
 acquire(preset);
 
 let peer = null;
