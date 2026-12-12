@@ -1,6 +1,7 @@
 import ClientPeer from "./ClientPeer.js";
 import { bindInput } from "./input.js";
 import { createHud } from "./hud.js";
+import { createKeyboard } from "./keyboard.js";
 
 const video = document.getElementById("screenshare");
 const overlay = document.getElementById("overlay");
@@ -8,14 +9,17 @@ const status = document.getElementById("status");
 const start = document.getElementById("start");
 const grab = document.getElementById("grab");
 const grabButton = document.getElementById("grab-button");
+const keysButton = document.getElementById("keys-button");
 const refreshButton = document.getElementById("refresh-button");
 const settingsButton = document.getElementById("settings-button");
 const diagnostics = document.getElementById("diagnostics");
+const keyboardRoot = document.getElementById("keyboard");
 
 const controls = {
 	sensitivity: document.getElementById("sensitivity"),
 	sharp: document.getElementById("sharp"),
-	stats: document.getElementById("stats")
+	stats: document.getElementById("stats"),
+	quality: document.getElementById("quality")
 };
 
 const hud = createHud({
@@ -41,6 +45,23 @@ applySettings();
 const codeMap = await loadKeyMap();
 
 bindInput({ video, peer, codeMap, settings });
+
+const keyboard = createKeyboard({
+	root: keyboardRoot,
+	typing: document.getElementById("typing"),
+	peer,
+	codeMap
+});
+
+/*
+ * A phone cannot lock a pointer that it does not have: a mouse is drawn by
+ * the remote desktop, and the hand that taps the screen places it.
+ */
+if (typeof Element.prototype.requestPointerLock !== "function") {
+	grabButton.hidden = true;
+}
+
+keysButton.addEventListener("click", () => keyboard.show());
 
 peer.addEventListener("state", ({ detail }) => {
 	message = detail.message ?? "…";
@@ -85,6 +106,14 @@ peer.addEventListener("stats", ({ detail }) => {
 	render();
 });
 
+/*
+ * The runner's preset is the truth: the select shows what it is doing now,
+ * and only a change of the select asks it to do something else.
+ */
+peer.addEventListener("hello", ({ detail }) => {
+	if (detail?.preset) controls.quality.value = detail.preset;
+});
+
 peer.addEventListener("bye", () => {
 	started = false;
 	picture = false;
@@ -120,6 +149,7 @@ settingsButton.addEventListener("click", () => {
  */
 window.addEventListener("pointerdown", (event) => {
 	if (!started || overlay.contains(event.target) || grab.contains(event.target)) return;
+	if (keyboardRoot.contains(event.target)) return;
 	if (!document.pointerLockElement) requestImmersive();
 }, { passive: true });
 
@@ -174,6 +204,14 @@ controls.stats.addEventListener("change", () => {
 	saveSettings();
 });
 
+/*
+ * Fewer pixels for more frames, or the other way round, without asking the
+ * runner to start again: the picture is the sender's parameters.
+ */
+controls.quality.addEventListener("change", () => {
+	peer.setPreset(controls.quality.value);
+});
+
 render();
 peer.connect();
 
@@ -188,6 +226,10 @@ function render() {
 	status.textContent = message;
 
 	grab.hidden = !(started && overlay.hidden && !locked);
+
+	// A keyboard over the start screen is a keyboard over the button that
+	// starts the session.
+	if (!overlay.hidden && keyboard.visible) keyboard.hide();
 
 	if (diagnostics) diagnostics.textContent = describe();
 }

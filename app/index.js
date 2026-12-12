@@ -5,15 +5,22 @@ const { ipcRenderer } = require("electron");
 
 const parameters = new URLSearchParams(location.search);
 
-const quality = parameters.get("quality") ?? "low-latency";
+const quality = parameters.get("quality") ?? "gaming";
 const codec = parameters.get("codec") ?? "auto";
+const fps = Number(parameters.get("fps")) || 0;
 const tunnel = parameters.get("tunnel") ?? "";
 const port = parameters.get("port") ?? "8080";
 const turn = parameters.get("turn") ?? "";
 const turnUser = parameters.get("turnUser") ?? "";
 const turnPass = parameters.get("turnPass") ?? "";
 
-const preset = resolvePreset(quality);
+/*
+ * The preset sets the frame size and the bitrate; the frame rate can be
+ * lifted above it from the workflow, for a runner whose display is faster
+ * than 60 Hz.
+ */
+const base = resolvePreset(quality);
+const preset = fps > 0 ? { ...base, frameRate: fps } : base;
 const iceServers = buildIceServers();
 const url = tunnel || `http://localhost:${port}`;
 
@@ -55,6 +62,7 @@ ipcRenderer.on("client-connected", () => {
 	peer = new ServerPeer({
 		send: (text) => ipcRenderer.send("signal", text),
 		preset,
+		presetName: quality,
 		codec,
 		iceServers,
 		onStats: showStats

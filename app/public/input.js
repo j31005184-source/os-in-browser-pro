@@ -11,6 +11,69 @@
  * A click carries the position it happened at, because a move and a click
  * travel on different channels and there is no order between them.
  */
+/*
+ * A phone's software keyboard usually reports no code at all, only the
+ * character that was typed. These are the physical keys those characters sit
+ * on in a US layout, which is what the runner is set to.
+ */
+const NAMED_KEYS = Object.freeze({
+	" ": "Space",
+	Enter: "Enter",
+	Escape: "Escape",
+	Backspace: "Backspace",
+	Tab: "Tab",
+	Delete: "Delete",
+	ArrowUp: "ArrowUp",
+	ArrowDown: "ArrowDown",
+	ArrowLeft: "ArrowLeft",
+	ArrowRight: "ArrowRight",
+	Home: "Home",
+	End: "End",
+	PageUp: "PageUp",
+	PageDown: "PageDown",
+	Insert: "Insert",
+	"-": "Minus",
+	"=": "Equal",
+	"[": "BracketLeft",
+	"]": "BracketRight",
+	"\\": "Backslash",
+	";": "Semicolon",
+	"'": "Quote",
+	"`": "Backquote",
+	",": "Comma",
+	".": "Period",
+	"/": "Slash"
+});
+
+/*
+ * A character that needs Shift says so, because no key press carries the
+ * modifier it happened under: "!" is Digit1 with Shift, and a software
+ * keyboard sends neither the code nor the modifier.
+ */
+const SHIFTED_KEYS = Object.freeze({
+	"!": "Digit1",
+	"@": "Digit2",
+	"#": "Digit3",
+	"$": "Digit4",
+	"%": "Digit5",
+	"^": "Digit6",
+	"&": "Digit7",
+	"*": "Digit8",
+	"(": "Digit9",
+	")": "Digit0",
+	"_": "Minus",
+	"+": "Equal",
+	"{": "BracketLeft",
+	"}": "BracketRight",
+	"|": "Backslash",
+	":": "Semicolon",
+	"\"": "Quote",
+	"~": "Backquote",
+	"<": "Comma",
+	">": "Period",
+	"?": "Slash"
+});
+
 export function bindInput({ video, peer, codeMap, settings }) {
 	const pressedKeys = new Map();
 	const pressedButtons = new Set();
@@ -102,12 +165,31 @@ export function bindInput({ video, peer, codeMap, settings }) {
 	window.addEventListener("keydown", (event) => {
 		if (!peer.inputReady) return;
 
-		const key = codeMap[event.code];
+		const resolved = resolveKey(event);
 
-		// Keys this page does not map are left to the browser.
+		if (!resolved) return;
+
+		const key = codeMap[resolved.code];
+
 		if (key === undefined) return;
 
 		event.preventDefault();
+
+		/*
+		 * A character that needs Shift is sent as a tap with Shift held
+		 * around it, because the software keyboard sent the character alone:
+		 * an uppercase A arrives as "A" with no code and no modifier.
+		 */
+		if (resolved.shift) {
+			const shift = codeMap.ShiftLeft;
+
+			peer.sendKeyboard({ down: true, key: shift });
+			peer.sendKeyboard({ down: true, key });
+			peer.sendKeyboard({ down: false, key });
+			peer.sendKeyboard({ down: false, key: shift });
+
+			return;
+		}
 
 		pressedKeys.set(event.code, key);
 
@@ -122,7 +204,11 @@ export function bindInput({ video, peer, codeMap, settings }) {
 	window.addEventListener("keyup", (event) => {
 		if (!peer.inputReady) return;
 
-		const key = pressedKeys.get(event.code) ?? codeMap[event.code];
+		const resolved = resolveKey(event);
+
+		if (!resolved || resolved.shift) return;
+
+		const key = pressedKeys.get(event.code) ?? codeMap[resolved.code];
 
 		if (key === undefined) return;
 
@@ -149,6 +235,29 @@ export function bindInput({ video, peer, codeMap, settings }) {
 
 	if (navigator.clipboard && "onclipboardchange" in navigator.clipboard) {
 		navigator.clipboard.addEventListener("clipboardchange", syncClipboard);
+	}
+
+	/*
+	 * The key a press means, and whether it needs Shift: a phone reports a
+	 * character and no code, and a character alone says neither which key it
+	 * sits on nor that Shift was down.
+	 */
+	function resolveKey(event) {
+		if (codeMap[event.code] !== undefined) return { code: event.code, shift: false };
+
+		const key = event.key;
+
+		if (typeof key !== "string" || key.length === 0) return null;
+
+		if (/^[a-z]$/i.test(key)) {
+			return { code: `Key${key.toUpperCase()}`, shift: key !== key.toLowerCase() };
+		}
+
+		if (/^[0-9]$/.test(key)) return { code: `Digit${key}`, shift: false };
+		if (SHIFTED_KEYS[key]) return { code: SHIFTED_KEYS[key], shift: true };
+		if (NAMED_KEYS[key]) return { code: NAMED_KEYS[key], shift: false };
+
+		return null;
 	}
 
 	function positionOf(event) {

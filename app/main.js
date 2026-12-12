@@ -34,8 +34,15 @@ const USER = process.env.REMOTE_USER || "admin";
 const PASS = process.env.REMOTE_PASS || "admin";
 
 const TUNNEL_URL = process.env.TUNNEL_URL || "";
-const QUALITY = process.env.QUALITY || "low-latency";
+const QUALITY = process.env.QUALITY || "gaming";
 const CODEC = process.env.CODEC || "auto";
+
+/*
+ * The frame rate cap, in frames per second. Zero means "whatever the preset
+ * asks for". A runner's virtual display is usually 60 Hz, so asking for more
+ * only pays off where it is not.
+ */
+const FPS = Number(process.env.FPS) || 0;
 
 /*
  * A runner and a browser on two networks find each other through STUN
@@ -139,6 +146,7 @@ function createWindow() {
 			port: String(PORT),
 			quality: QUALITY,
 			codec: CODEC,
+			fps: String(FPS),
 			turn: TURN_URL,
 			turnUser: TURN_USER,
 			turnPass: TURN_PASS

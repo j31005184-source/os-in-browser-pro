@@ -140,6 +140,14 @@ export default class ClientPeer extends EventTarget {
 		this.#sendText(CHANNEL.CONTROL, encodeControl(message));
 	}
 
+	/*
+	 * Ask the runner for another preset: fewer pixels for more frames, or
+	 * more pixels for a sharper picture, without a new run.
+	 */
+	setPreset(name) {
+		this.sendControl({ type: "preset", name });
+	}
+
 	#onSignal(text) {
 		let packet;
 

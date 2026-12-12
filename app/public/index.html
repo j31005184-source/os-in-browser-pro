@@ -21,8 +21,69 @@
 
 	<div id="grab" hidden>
 		<button id="grab-button" type="button">Grab the mouse</button>
+		<button id="keys-button" type="button">Keys</button>
 		<button id="refresh-button" type="button">Refresh picture</button>
 		<button id="settings-button" type="button">Settings</button>
+	</div>
+
+	<!--
+		A phone has no keyboard, so this one is on the screen: fixed keys for
+		the taps a game needs, and a field that summons the software keyboard
+		and forwards whatever it produces.
+	-->
+	<div id="keyboard" hidden>
+		<div class="keyboard-row">
+			<input id="typing" type="text"
+				placeholder="Type here for the remote"
+				enterkeyhint="send"
+				autocomplete="off"
+				autocapitalize="none"
+				autocorrect="off"
+				spellcheck="false">
+
+			<button id="keyboard-hide" data-action="hide" type="button">Done</button>
+		</div>
+
+		<div class="keyboard-row scroll">
+			<button data-key="Escape" type="button">Esc</button>
+			<button data-key="Tab" type="button">Tab</button>
+			<button data-key="Enter" type="button">Enter</button>
+			<button data-key="Space" type="button">Space</button>
+			<button data-key="Backspace" type="button">⌫</button>
+			<button data-key="Delete" type="button">Del</button>
+			<button data-key="Home" type="button">Home</button>
+			<button data-key="End" type="button">End</button>
+			<button data-key="PageUp" type="button">PgUp</button>
+			<button data-key="PageDown" type="button">PgDn</button>
+			<button data-key="Insert" type="button">Ins</button>
+			<button data-key="PrintScreen" type="button">PrtSc</button>
+		</div>
+
+		<div class="keyboard-row">
+			<button data-modifier="ControlLeft" type="button">Ctrl</button>
+			<button data-modifier="AltLeft" type="button">Alt</button>
+			<button data-modifier="ShiftLeft" type="button">Shift</button>
+			<button data-modifier="MetaLeft" type="button">Win</button>
+			<button data-key="ArrowUp" type="button">↑</button>
+			<button data-key="ArrowDown" type="button">↓</button>
+			<button data-key="ArrowLeft" type="button">←</button>
+			<button data-key="ArrowRight" type="button">→</button>
+		</div>
+
+		<div class="keyboard-row scroll">
+			<button data-key="F1" type="button">F1</button>
+			<button data-key="F2" type="button">F2</button>
+			<button data-key="F3" type="button">F3</button>
+			<button data-key="F4" type="button">F4</button>
+			<button data-key="F5" type="button">F5</button>
+			<button data-key="F6" type="button">F6</button>
+			<button data-key="F7" type="button">F7</button>
+			<button data-key="F8" type="button">F8</button>
+			<button data-key="F9" type="button">F9</button>
+			<button data-key="F10" type="button">F10</button>
+			<button data-key="F11" type="button">F11</button>
+			<button data-key="F12" type="button">F12</button>
+		</div>
 	</div>
 
 	<div id="overlay">
@@ -40,6 +101,14 @@
 
 				<label class="check"><input id="sharp" type="checkbox"> Sharper pixels for pixel art</label>
 				<label class="check"><input id="stats" type="checkbox" checked> Show stats</label>
+
+				<label for="quality">Picture</label>
+				<select id="quality">
+					<option value="gaming">Smoother frames (gaming)</option>
+					<option value="low-latency">720p, 60 fps</option>
+					<option value="balanced">900p, 60 fps</option>
+					<option value="sharp">1080p, 30 fps</option>
+				</select>
 			</details>
 
 			<p class="hint">

@@ -1,4 +1,4 @@
-import { acquire, screenSize } from "./capture.js";
+import { acquire, resolvePreset, screenSize } from "./capture.js";
 import {
 	CHANNEL,
 	channelName,
@@ -40,6 +40,7 @@ export default class ServerPeer extends RTCPeerConnection {
 
 	#send;
 	#preset;
+	#presetName;
 	#codec;
 	#onStats;
 	#iceServers;
@@ -66,6 +67,7 @@ export default class ServerPeer extends RTCPeerConnection {
 
 		this.#send = options.send;
 		this.#preset = options.preset;
+		this.#presetName = options.presetName ?? "gaming";
 		this.#codec = options.codec;
 		this.#onStats = options.onStats ?? (() => {});
 		this.#iceServers = options.iceServers ?? ICE_SERVERS;
@@ -151,6 +153,7 @@ export default class ServerPeer extends RTCPeerConnection {
 		this.#sendMessage("hello", {
 			screen: screenSize(stream),
 			frameRate: this.#preset.frameRate,
+			preset: this.#presetName,
 			iceServers: this.#iceServers
 		});
 
@@ -196,7 +199,27 @@ export default class ServerPeer extends RTCPeerConnection {
 			const message = typeof data === "string" ? JSON.parse(data) : null;
 
 			if (message?.type === "keyframe") this.#forceKeyFrame();
+			if (message?.type === "preset" && message.name) this.#applyPreset(message.name);
 		});
+	}
+
+	/*
+	 * The preset can be changed from the viewer instead of from a new run:
+	 * how many pixels a frame has is entirely a matter of the sender's
+	 * parameters and the capture's frame rate.
+	 */
+	#applyPreset(name) {
+		const preset = resolvePreset(name);
+
+		this.#preset = preset;
+		this.#presetName = name;
+		this.#scale = scaleFor(this.#stream, preset);
+
+		for (const track of this.#stream?.getVideoTracks() ?? []) {
+			track.applyConstraints({ frameRate: { max: preset.frameRate } }).catch(() => {});
+		}
+
+		this.#applyEncoderSettings().catch(() => {});
 	}
 
 	/*

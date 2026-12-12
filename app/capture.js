@@ -9,10 +9,18 @@
 
 export const PRESETS = Object.freeze({
 	/*
-	 * 720p60 is the gaming target: a smaller frame encodes faster, arrives
-	 * sooner and survives a busy tunnel far better than a sharp one. Sharp
-	 * is for reading a document, not for aiming.
+	 * Gaming first: the whole job of this preset is a steady frame rate. A
+	 * 960×540 screen is a third of the pixels of 1080p and about half of
+	 * 720p, so the same tunnel and the same software encoder keep up with
+	 * every frame instead of dropping the ones that do not fit.
 	 */
+	gaming: Object.freeze({
+		width: 960,
+		height: 540,
+		frameRate: 60,
+		maxBitrate: 8_000_000
+	}),
+
 	"low-latency": Object.freeze({
 		width: 1280,
 		height: 720,
@@ -36,7 +44,7 @@ export const PRESETS = Object.freeze({
 });
 
 export function resolvePreset(name) {
-	return PRESETS[name] ?? PRESETS["low-latency"];
+	return PRESETS[name] ?? PRESETS.gaming;
 }
 
 const reporters = new Set();

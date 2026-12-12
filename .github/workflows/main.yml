@@ -30,14 +30,26 @@ on:
         required: true
 
       quality:
-        description: Quality preset
+        description: Picture preset
         type: choice
         required: true
-        default: low-latency
+        default: gaming
         options:
+          - gaming
           - low-latency
           - balanced
           - sharp
+
+      fps:
+        description: Frame rate cap, when the runner's display is faster than the preset
+        type: choice
+        required: true
+        default: preset
+        options:
+          - preset
+          - 60
+          - 90
+          - 120
 
       codec:
         description: Video codec
@@ -88,6 +100,7 @@ jobs:
     env:
       PORT: 8080
       QUALITY: ${{ inputs.quality }}
+      FPS: ${{ inputs.fps }}
       CODEC: ${{ inputs.codec }}
       TURN_URL: ${{ inputs.turn_url }}
       TURN_USER: ${{ inputs.turn_username }}

@@ -24,11 +24,17 @@ body {
 	font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
+/*
+ * The picture takes the height the on-screen keyboard is not using, so the
+ * desktop is not half hidden behind a row of buttons. The click mapping reads
+ * the element's box on every event, so it follows the new height by itself.
+ */
 #screenshare {
 	position: fixed;
-	inset: 0;
+	top: 0;
+	left: 0;
 	width: 100%;
-	height: 100%;
+	height: calc(100dvh - var(--keyboard-height, 0px));
 	object-fit: contain;
 	object-position: center;
 	contain: strict;
@@ -69,17 +75,93 @@ body[data-locked="true"] #screenshare {
 
 #grab {
 	position: fixed;
-	bottom: 24px;
+	bottom: calc(12px + var(--keyboard-height, 0px));
 	left: 50%;
 	z-index: 3;
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
+	justify-content: center;
+	max-width: calc(100vw - 24px);
 	padding: 8px;
 	translate: -50% 0;
 	background: rgb(12 16 20 / 82%);
 	border: 1px solid rgb(255 255 255 / 10%);
 	border-radius: 12px;
 	backdrop-filter: blur(6px);
+}
+
+/*
+ * The keys a phone cannot press. Every button is a touch target first: 44px
+ * tall, and the rows scroll sideways rather than wrapping into a wall.
+ */
+#keyboard {
+	position: fixed;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 5;
+	display: grid;
+	gap: 6px;
+	padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+	background: rgb(10 13 17 / 92%);
+	border-top: 1px solid rgb(255 255 255 / 10%);
+	backdrop-filter: blur(8px);
+}
+
+.keyboard-row {
+	display: flex;
+	gap: 6px;
+	align-items: stretch;
+}
+
+.keyboard-row.scroll {
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.keyboard-row.scroll::-webkit-scrollbar {
+	display: none;
+}
+
+#keyboard button {
+	flex: 0 0 auto;
+	min-width: 48px;
+	min-height: 44px;
+	padding: 8px 12px;
+	font-size: 14px;
+}
+
+#keyboard button.on {
+	background: #2563eb;
+	border-color: #2563eb;
+	color: #fff;
+}
+
+#typing {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 10px 12px;
+	background: #0e1216;
+	border: 1px solid var(--border);
+	border-radius: 9px;
+	color: var(--text);
+	font: inherit;
+	user-select: text;
+}
+
+#keyboard-hide {
+	min-width: 64px;
+}
+
+select {
+	width: 100%;
+	padding: 9px 12px;
+	background: #1d242c;
+	border: 1px solid var(--border);
+	border-radius: 9px;
+	color: var(--text);
+	font: inherit;
 }
 
 button {
@@ -126,7 +208,8 @@ button:hover {
  */
 #overlay[hidden],
 #hud[hidden],
-#grab[hidden] {
+#grab[hidden],
+#keyboard[hidden] {
 	display: none;
 }
 

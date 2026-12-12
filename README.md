@@ -51,6 +51,22 @@ ways to break, and a picture you can play a game on.
 - A stats strip shows frames, bitrate, round trip, loss and the size, so
   "it feels laggy" turns into a number.
 
+**On a phone**
+
+- The **Keys** button opens a keyboard on the screen: Esc, Tab, Enter,
+  Backspace, arrows, Home/End/Page, F1–F12, and Ctrl/Alt/Shift/Win as latches.
+  Tap Ctrl, then A, and the runner gets Ctrl+A, because a phone cannot hold two
+  keys at once.
+- The field in it summons the software keyboard, and every character is sent as
+  the key it sits on (US layout, which is what the runner uses), with Shift
+  added for capitals and shifted punctuation.
+- A paste goes to the runner's clipboard instead of a hundred synthetic keys,
+  where Ctrl+V puts it wherever it is needed.
+- The picture shrinks while the keyboard is open rather than being hidden
+  behind it, and the click mapping follows the new size by itself.
+- There is no pointer lock on a phone: the mouse is where you last tapped, and
+  a tap presses a button there.
+
 ## How to use
 
 1. Put this repository on GitHub, public (public repositories have no Actions
@@ -73,7 +89,8 @@ Close the tab to end the session, or stop the workflow run. Press and hold
 | --- | --- |
 | `os` | `windows-latest`, `ubuntu-latest` or `macos-latest` |
 | `username`, `password` | HTTP basic auth for the page and the socket |
-| `quality` | `low-latency` (720p60), `balanced` (900p60), `sharp` (1080p30) |
+| `quality` | `gaming` (960×540, 60 fps), `low-latency` (720p60), `balanced` (900p60), `sharp` (1080p30) |
+| `fps` | `preset` keeps the preset's frame rate; 60, 90 or 120 lift the cap |
 | `codec` | `auto`, `h264`, `vp8`, `vp9`, `av1` |
 | `turn_url`, `turn_username`, `turn_credential` | optional TURN relay, for when the two ends cannot reach each other directly |
 | `tunnel_command` | optional: your own tunnel, when Cloudflare refuses a quick tunnel. It runs with `PORT` set, and the first `https` address it prints is the session URL |
@@ -95,12 +112,17 @@ the same three builds as a release.
 
 ## Making it faster
 
-- **Runner screens are small.** A GitHub Windows runner is 1024×768 and a
-  Linux one is whatever Xvfb was started with. That is not a limit to fix but
-  the reason 720p60 is smooth: the tunnel carries a screen, and Cloudflare's
-  quick tunnels are not fast.
-- **`low-latency` first.** It is 720p60. Move to `balanced` when the picture
-  is too soft to read, and to `sharp` for documents.
+- **`gaming` is the default.** 960×540 at 60 fps and 8 Mb/s is about a third
+  of the pixels of 1080p: the runner's software encoder keeps up, so frames
+  arrive on time instead of being dropped to keep the picture sharp. A GitHub
+  Windows runner's screen is 1024×768, so this is a small downscale and not a
+  blur.
+- **`fps` lifts the cap** above what the preset asks (60, 90, 120). It only
+  pays off where the runner's display is faster than 60 Hz, which a virtual
+  display usually is not.
+- **Change the picture from the page.** The Picture menu in Settings switches
+  presets live: fewer pixels for more frames, or the other way round, without
+  a new run.
 - **Check the stats strip.** `limited by bandwidth` means the tunnel or the
   link, `limited by cpu` means the runner is encoding flat out at
   1024×768 with no GPU; a lower preset is the fix, not a higher bitrate.
