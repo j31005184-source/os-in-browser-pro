@@ -1,0 +1,198 @@
+:root {
+	color-scheme: dark;
+	--surface: #14181d;
+	--border: #2a323c;
+	--text: #e7edf3;
+	--muted: #8b98a6;
+	--bad: #e35d5d;
+}
+
+* {
+	margin: 0;
+	padding: 0;
+	box-sizing: border-box;
+	user-select: none;
+}
+
+html,
+body {
+	width: 100dvw;
+	height: 100dvh;
+	overflow: hidden;
+	background: #000;
+	color: var(--text);
+	font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+#screenshare {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	object-position: center;
+	contain: strict;
+	touch-action: none;
+	background: #000;
+}
+
+/*
+ * The pointer is drawn by the remote desktop itself. A second cursor here
+ * would sit a frame behind it, which reads as input lag.
+ */
+body[data-locked="true"] #screenshare {
+	cursor: none;
+}
+
+#hud {
+	position: fixed;
+	top: 12px;
+	right: 12px;
+	z-index: 3;
+	display: flex;
+	gap: 10px;
+	padding: 6px 10px;
+	background: rgb(12 16 20 / 72%);
+	border: 1px solid rgb(255 255 255 / 10%);
+	border-radius: 8px;
+	color: var(--muted);
+	font: 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: 0.02em;
+	backdrop-filter: blur(6px);
+	pointer-events: none;
+}
+
+#hud [data-level="bad"] {
+	color: var(--bad);
+}
+
+#grab {
+	position: fixed;
+	bottom: 24px;
+	left: 50%;
+	z-index: 3;
+	display: flex;
+	gap: 8px;
+	padding: 8px;
+	translate: -50% 0;
+	background: rgb(12 16 20 / 82%);
+	border: 1px solid rgb(255 255 255 / 10%);
+	border-radius: 12px;
+	backdrop-filter: blur(6px);
+}
+
+button {
+	padding: 9px 16px;
+	background: #1d242c;
+	border: 1px solid var(--border);
+	border-radius: 9px;
+	color: var(--text);
+	font: inherit;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+button:hover {
+	border-color: #3c4753;
+	background: #232c36;
+}
+
+#start {
+	padding: 12px 22px;
+	background: #2563eb;
+	border-color: #2563eb;
+	cursor: pointer;
+}
+
+#start:hover {
+	background: #3473f5;
+}
+
+#overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 4;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	background: rgb(6 9 12 / 72%);
+	backdrop-filter: blur(10px);
+}
+
+/*
+ * A display of its own beats the browser's [hidden] rule, so every element
+ * that is shown and hidden has to say what hidden means.
+ */
+#overlay[hidden],
+#hud[hidden],
+#grab[hidden] {
+	display: none;
+}
+
+.card {
+	display: grid;
+	gap: 16px;
+	width: min(420px, 100%);
+	padding: 24px;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 16px;
+}
+
+h1 {
+	font-size: 19px;
+	font-weight: 600;
+}
+
+#status {
+	color: var(--muted);
+}
+
+details {
+	display: grid;
+	gap: 10px;
+}
+
+summary {
+	color: var(--muted);
+	font-size: 13px;
+	cursor: pointer;
+}
+
+label {
+	display: block;
+	margin-top: 8px;
+	color: var(--muted);
+	font-size: 13px;
+}
+
+label.check {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	color: var(--text);
+}
+
+input[type="range"] {
+	width: 100%;
+	accent-color: #2563eb;
+}
+
+input[type="checkbox"] {
+	accent-color: #2563eb;
+}
+
+.hint {
+	color: var(--muted);
+	font-size: 12px;
+}
+
+kbd {
+	padding: 1px 5px;
+	background: #0e1216;
+	border: 1px solid var(--border);
+	border-radius: 4px;
+	font: inherit;
+	font-size: 11px;
+}

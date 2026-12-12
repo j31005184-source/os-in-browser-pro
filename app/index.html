@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<title>Remote Desktop</title>
+	<style>
+		:root {
+			color-scheme: dark;
+			--background: #0b0d10;
+			--surface: #14181d;
+			--border: #232a33;
+			--text: #e7edf3;
+			--muted: #8b98a6;
+			--good: #35c47a;
+			--warn: #e0a33a;
+			--bad: #e35d5d;
+		}
+
+		* {
+			margin: 0;
+			padding: 0;
+			box-sizing: border-box;
+		}
+
+		body {
+			min-height: 100dvh;
+			display: grid;
+			place-items: center;
+			padding: 32px;
+			background: var(--background);
+			color: var(--text);
+			font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+		}
+
+		main {
+			width: min(760px, 100%);
+			display: grid;
+			gap: 20px;
+		}
+
+		h1 {
+			font-size: 22px;
+			font-weight: 600;
+		}
+
+		h2 {
+			color: var(--muted);
+			font-size: 12px;
+			font-weight: 600;
+			letter-spacing: 0.08em;
+			text-transform: uppercase;
+		}
+
+		.card {
+			display: grid;
+			gap: 14px;
+			padding: 20px;
+			background: var(--surface);
+			border: 1px solid var(--border);
+			border-radius: 14px;
+		}
+
+		.url {
+			display: block;
+			padding: 14px 16px;
+			overflow-wrap: anywhere;
+			background: #0e1216;
+			border: 1px solid var(--border);
+			border-radius: 10px;
+			color: var(--text);
+			font: 16px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+			text-decoration: none;
+			user-select: all;
+		}
+
+		.url:hover {
+			border-color: var(--good);
+		}
+
+		dl {
+			display: grid;
+			grid-template-columns: 150px 1fr;
+			gap: 8px 16px;
+		}
+
+		dt {
+			color: var(--muted);
+		}
+
+		dd {
+			overflow-wrap: anywhere;
+			font-variant-numeric: tabular-nums;
+		}
+
+		[data-level="good"] {
+			color: var(--good);
+		}
+
+		[data-level="warn"] {
+			color: var(--warn);
+		}
+
+		[data-level="bad"] {
+			color: var(--bad);
+		}
+
+		.hint {
+			color: var(--muted);
+			font-size: 13px;
+		}
+	</style>
+</head>
+<body>
+	<main>
+		<h1>Remote Desktop</h1>
+
+		<section class="card">
+			<h2>Open this in your browser</h2>
+			<a class="url" id="url" href="#">…</a>
+			<p class="hint">
+				Sign in with the username and password you started the run with.
+				Keep this window open: closing it ends the session.
+			</p>
+		</section>
+
+		<section class="card">
+			<h2>Session</h2>
+			<dl>
+				<dt>Viewer</dt>
+				<dd id="viewer" data-level="">Nobody connected</dd>
+
+				<dt>Display capture</dt>
+				<dd id="capture" data-level="warn">Starting…</dd>
+
+				<dt>Frames</dt>
+				<dd id="fps">–</dd>
+
+				<dt>Bitrate</dt>
+				<dd id="bitrate">–</dd>
+
+				<dt>Encoder</dt>
+				<dd id="quality">–</dd>
+
+				<dt>Local address</dt>
+				<dd id="local">–</dd>
+
+				<dt>Quality preset</dt>
+				<dd><span id="preset">–</span>, codec <span id="codec">–</span></dd>
+			</dl>
+		</section>
+	</main>
+
+	<script type="module" src="index.js"></script>
+</body>
+</html>

@@ -1,0 +1,135 @@
+# OS in Browser
+
+A whole desktop, in a browser tab, for as long as a GitHub Actions job runs.
+
+Start a workflow, and a GitHub runner boots an Electron app that captures its
+own screen and streams it over WebRTC to a page served through a Cloudflare
+tunnel. Mouse, keyboard, scroll and clipboard come back over data channels and
+are injected into the runner with `native-apis`. The URL shows up on the run
+page when it is ready.
+
+This is a rewrite of [kingdudely/os-in-browser](https://github.com/kingdudely/os-in-browser)
+with the same idea, the same pieces and a different set of priorities: fewer
+ways to break, and a picture you can play a game on.
+
+## What changed
+
+**Bugs that ended sessions**
+
+| Before | Now |
+| --- | --- |
+| The screen was captured at page load, with top-level `await`: one failure and the server never started | The server starts first; capture is retried until it works, and the page says why |
+| `alert()` on every connection event blocked input and dropped pointer lock and full screen | One overlay and one status line, no blocking dialogs anywhere |
+| The video was muted by the browser and `play()` ran outside any gesture, so the first picture was sometimes black | The picture autoplays muted, and the click that starts the session turns the sound on |
+| A click's position was sent on a different channel than the movement before it, so clicks landed on a stale cursor | A button message carries its own position and is applied before the press |
+| Absolute positions were sent as raw page coordinates | Positions are mapped through the letterbox to the runner's screen |
+| Two tabs fought silently, one was black without explanation | The newest tab wins and the older one is told why |
+| Leaving the tab mid-drag left the remote's mouse button held forever | Blur and visibility changes release every held button and key |
+| A dropped connection ended the session | The socket and the peer connection reconnect with backoff, keeping the last frame on screen |
+| Auto-repeat was dropped, so holding a key produced one character | Repeats are forwarded as presses |
+| `username`/`password` were passed as `USERNAME`/`PASSWORD`, which Windows already sets | The login is `REMOTE_USER`/`REMOTE_PASS` |
+| The session needed a published release to exist before it would run | The workflow builds from the source in the repository |
+| Audio setup could fail the whole run | Sound is optional; a machine without a loopback device still gets a desktop |
+
+**Performance**
+
+- Pointer and scroll events are folded into one message per animation frame.
+  A gaming mouse reports a thousand events a second; sending each one put a
+  queue on a tunnel that also carries the screen, and that queue was lag.
+- The capture hint is `motion`, not the `detail` that Chromium assumes for a
+  screen. Text content wants sharp stills; games want frames.
+- The sender is `maintain-framerate` with a bitrate cap and high priority, so
+  a tight link softens the picture instead of dropping frames.
+- Codec order is set explicitly: H.264 first, then VP8, VP9, AV1.
+- The receiver's playout delay and jitter buffer targets are pinned to zero.
+- Backgrounding switches are off in Electron, and the runner's display is kept
+  awake: a throttled or sleeping window captures a frozen frame.
+- A **Refresh picture** button asks for a fresh keyframe, for the smear a
+  burst of loss leaves behind. Nothing runs on a timer: a still screen sends
+  no frames, and that is not a failure.
+- A stats strip shows frames, bitrate, round trip, loss and the size, so
+  "it feels laggy" turns into a number.
+
+## How to use
+
+1. Put this repository on GitHub, public (public repositories have no Actions
+   spending limit).
+2. Open **Actions → Remote Desktop → Run workflow**.
+3. Fill in the inputs: the operating system, a username and a password.
+4. Wait for the run to start; the session URL appears on the run page as a
+   deployment link, and in the job log as `YOUR URL IS`. Quick tunnels take
+   from a few seconds to a minute.
+5. Open it, sign in with the username and password you just typed.
+6. Click **Click to start**. The mouse locks, the page goes full screen, and
+   you are on the desktop.
+
+Close the tab to end the session, or stop the workflow run. Press and hold
+<kbd>Esc</kbd> to get your cursor back.
+
+### Inputs
+
+| Input | What it does |
+| --- | --- |
+| `os` | `windows-latest`, `ubuntu-latest` or `macos-latest` |
+| `username`, `password` | HTTP basic auth for the page and the socket |
+| `quality` | `low-latency` (720p60), `balanced` (900p60), `sharp` (1080p30) |
+| `codec` | `auto`, `h264`, `vp8`, `vp9`, `av1` |
+| `turn_url`, `turn_username`, `turn_credential` | optional TURN relay, for when the two ends cannot reach each other directly |
+
+## Running it locally
+
+```bash
+npm install
+npm start
+```
+
+The app opens, captures your own screen and serves `http://localhost:8080`.
+Open it in a browser, sign in as `admin` / `admin` (`REMOTE_USER` and
+`REMOTE_PASS` change that), and drive your own machine. It is the fastest way
+to check that capture, input and audio work on a platform before a run.
+
+`npm run make` builds zips in `out/make/zip/`, and **Actions → Build** publishes
+the same three builds as a release.
+
+## Making it faster
+
+- **Runner screens are small.** A GitHub Windows runner is 1024×768 and a
+  Linux one is whatever Xvfb was started with. That is not a limit to fix but
+  the reason 720p60 is smooth: the tunnel carries a screen, and Cloudflare's
+  quick tunnels are not fast.
+- **`low-latency` first.** It is 720p60. Move to `balanced` when the picture
+  is too soft to read, and to `sharp` for documents.
+- **Check the stats strip.** `limited by bandwidth` means the tunnel or the
+  link, `limited by cpu` means the runner is encoding flat out at
+  1024×768 with no GPU; a lower preset is the fix, not a higher bitrate.
+- **TURN when it never connects.** Without a relay, a viewer behind a
+  symmetric NAT and a runner behind another one have no path to each other.
+  Any TURN service works: fill in the three `turn_*` inputs.
+- **Keep the tab in front.** A background tab is a throttled tab, in every
+  browser, whatever the flags on the other side.
+
+## Troubleshooting
+
+| Symptom | Cause |
+| --- | --- |
+| No URL on the run page | The tunnel had no hostname: read the `Start tunnel` step. The URL is also printed in the job log. |
+| The page loads but the picture stays black | The `Display capture` row on the runner's own window says why: usually no desktop session, or the display slept. |
+| "Waiting for the runner's display…" forever | Capture never succeeded; the same row has the error. |
+| Connected, but clicks do nothing | `native-apis` failed to load, which is logged at startup: the platform has no prebuilt addon. |
+| The picture is smooth, the mouse is not | The tunnel is fine and the encoder is busy: check `limited by` on the runner window. |
+| It drops for a moment | The tunnel or the network; the session reconnects by itself with backoff. A six hour job limit is the only hard stop. |
+| Sound never arrives | No loopback device, which the runner window reports as `without audio`. |
+
+## Notes and limits
+
+- A job is capped at six hours by GitHub, and everyone shares the account's
+  Actions minutes. Public repositories are free.
+- One viewer at a time, by design: two cursors on one pointer is not a
+  feature.
+- The screen is a VM's screen. There is no GPU, so the encoder is software,
+  and a game that needs DirectX will run on a software rasteriser or not at
+  all. This is a desktop in a browser, not a gaming PC.
+- Everything is behind basic auth over TLS, but the tunnel URL is a public
+  address while the run lasts: treat the password like a door key.
+- Do not use this to get around a service's terms, to mine, or to run anything
+  that a runner is not for. Accounts that abuse Actions get suspended.

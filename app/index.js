@@ -1,0 +1,117 @@
+import ServerPeer from "./ServerPeer.js";
+import { acquire, onStatus, resolvePreset } from "./capture.js";
+
+const { ipcRenderer } = require("electron");
+
+const parameters = new URLSearchParams(location.search);
+
+const quality = parameters.get("quality") ?? "low-latency";
+const codec = parameters.get("codec") ?? "auto";
+const tunnel = parameters.get("tunnel") ?? "";
+const port = parameters.get("port") ?? "8080";
+const turn = parameters.get("turn") ?? "";
+const turnUser = parameters.get("turnUser") ?? "";
+const turnPass = parameters.get("turnPass") ?? "";
+
+const preset = resolvePreset(quality);
+const iceServers = buildIceServers();
+const url = tunnel || `http://localhost:${port}`;
+
+const view = {
+	url: document.getElementById("url"),
+	local: document.getElementById("local"),
+	viewer: document.getElementById("viewer"),
+	capture: document.getElementById("capture"),
+	fps: document.getElementById("fps"),
+	bitrate: document.getElementById("bitrate"),
+	quality: document.getElementById("quality"),
+	preset: document.getElementById("preset"),
+	codec: document.getElementById("codec")
+};
+
+view.url.textContent = url;
+view.url.href = url;
+view.local.textContent = `http://localhost:${port}`;
+view.preset.textContent = quality;
+view.codec.textContent = codec;
+
+onStatus((message) => {
+	view.capture.textContent = message;
+	view.capture.dataset.level = message.startsWith("Capturing") ? "good" : "warn";
+});
+
+/*
+ * Capture before somebody connects: it proves the display works while
+ * there is still time to read the reason, and it makes the first click on
+ * the link a picture instead of a four second wait.
+ */
+acquire(preset);
+
+let peer = null;
+
+ipcRenderer.on("client-connected", () => {
+	peer?.close();
+
+	peer = new ServerPeer({
+		send: (text) => ipcRenderer.send("signal", text),
+		preset,
+		codec,
+		iceServers,
+		onStats: showStats
+	});
+
+	view.viewer.textContent = "Connected";
+	view.viewer.dataset.level = "good";
+});
+
+ipcRenderer.on("client-disconnected", () => {
+	peer?.close();
+	peer = null;
+
+	view.viewer.textContent = "Nobody connected";
+	view.viewer.dataset.level = "";
+
+	view.fps.textContent = "–";
+	view.bitrate.textContent = "–";
+	view.quality.textContent = "–";
+	view.quality.dataset.level = "";
+});
+
+ipcRenderer.on("signal", (event, text) => peer?.receive(text));
+
+function showStats(stats) {
+	if (stats.framesPerSecond && stats.width) {
+		view.fps.textContent = `${Math.round(stats.framesPerSecond)} fps at ${stats.width}×${stats.height}`;
+	} else {
+		view.fps.textContent = "waiting for the first frame…";
+	}
+
+	view.bitrate.textContent = stats.bitrate
+		? `${(stats.bitrate / 1e6).toFixed(1)} Mb/s`
+		: "–";
+
+	/*
+	 * "bandwidth" here means the tunnel is the limit, "cpu" means the
+	 * runner is: they lead to different fixes, so it is shown, not hidden.
+	 */
+	view.quality.textContent = stats.limitation === "none"
+		? "not limited"
+		: `limited by ${stats.limitation}`;
+
+	view.quality.dataset.level = stats.limitation === "none" ? "good" : "warn";
+}
+
+
+function buildIceServers() {
+	const servers = [{ urls: "stun:stun.l.google.com:19302" }];
+
+	if (!turn) return servers;
+
+	servers.push({
+		urls: turn.split(",").map((entry) => entry.trim()).filter(Boolean),
+		username: turnUser,
+		credential: turnPass
+	});
+
+	return servers;
+}

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<meta name="color-scheme" content="dark">
+	<title>Remote Desktop</title>
+	<link rel="stylesheet" href="styles.css">
+	<script type="module" src="index.js" defer></script>
+</head>
+<body>
+	<video id="screenshare" autoplay playsinline muted disablepictureinpicture></video>
+
+	<header id="hud" hidden>
+		<span id="hud-fps">– fps</span>
+		<span id="hud-bitrate">– Mb/s</span>
+		<span id="hud-latency">– ms</span>
+		<span id="hud-loss">0.0% loss</span>
+		<span id="hud-resolution">–</span>
+	</header>
+
+	<div id="grab" hidden>
+		<button id="grab-button" type="button">Grab the mouse</button>
+		<button id="refresh-button" type="button">Refresh picture</button>
+		<button id="settings-button" type="button">Settings</button>
+	</div>
+
+	<div id="overlay">
+		<div class="card">
+			<h1>Remote Desktop</h1>
+			<p id="status">Connecting…</p>
+			<button id="start" type="button" hidden>Click to start</button>
+
+			<details>
+				<summary>Settings</summary>
+
+				<label for="sensitivity">Mouse sensitivity</label>
+				<input id="sensitivity" type="range" min="0.25" max="3" step="0.05" value="1">
+
+				<label class="check"><input id="sharp" type="checkbox"> Sharper pixels for pixel art</label>
+				<label class="check"><input id="stats" type="checkbox" checked> Show stats</label>
+			</details>
+
+			<p class="hint">
+				Press and hold <kbd>Esc</kbd> to leave the session, or close this tab.
+			</p>
+		</div>
+	</div>
+</body>
+</html>

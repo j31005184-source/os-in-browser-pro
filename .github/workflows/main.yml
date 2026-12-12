@@ -1,0 +1,265 @@
+name: Remote Desktop
+run-name: ${{ inputs.os }} (${{ inputs.quality }})
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: Operating system
+        type: choice
+        required: true
+        default: windows-latest
+        options:
+          - windows-latest
+          - ubuntu-latest
+          - macos-latest
+
+      username:
+        description: Username
+        type: string
+        required: true
+        default: admin
+
+      password:
+        description: Password
+        type: string
+        required: true
+
+      quality:
+        description: Quality preset
+        type: choice
+        required: true
+        default: low-latency
+        options:
+          - low-latency
+          - balanced
+          - sharp
+
+      codec:
+        description: Video codec
+        type: choice
+        required: true
+        default: auto
+        options:
+          - auto
+          - h264
+          - vp8
+          - vp9
+          - av1
+
+      turn_url:
+        description: TURN server URL, if the runner cannot be reached directly
+        type: string
+        required: false
+
+      turn_username:
+        description: TURN username
+        type: string
+        required: false
+
+      turn_credential:
+        description: TURN password
+        type: string
+        required: false
+
+jobs:
+  desktop:
+    name: URL
+    runs-on: ${{ inputs.os }}
+
+    # The environment is what puts the session URL on the run page, so it
+    # has to carry the run id: every run is its own environment.
+    environment:
+      name: ${{ github.run_id }}
+
+    permissions:
+      contents: read
+      deployments: write
+
+    env:
+      PORT: 8080
+      REMOTE_USER: ${{ inputs.username }}
+      REMOTE_PASS: ${{ inputs.password }}
+      QUALITY: ${{ inputs.quality }}
+      CODEC: ${{ inputs.codec }}
+      TURN_URL: ${{ inputs.turn_url }}
+      TURN_USER: ${{ inputs.turn_username }}
+      TURN_PASS: ${{ inputs.turn_credential }}
+      GITHUB_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Built from source instead of downloading a release: nothing to
+      # publish first, and no chance of running a version older than the
+      # code in this repository.
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Start tunnel
+        id: tunnel
+        env:
+          METRICS_URL: localhost:8081
+        run: |
+          case "$RUNNER_OS" in
+            Windows)
+              CLOUDFLARED=./cloudflared.exe
+
+              curl -fsSL \
+                "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" \
+                -o "${CLOUDFLARED}"
+              ;;
+
+            Linux)
+              CLOUDFLARED=./cloudflared
+
+              curl -fsSL \
+                "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64" \
+                -o "${CLOUDFLARED}"
+              ;;
+
+            macOS)
+              CLOUDFLARED=./cloudflared
+
+              curl -fsSL \
+                "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz" |
+                tar -xz
+              ;;
+          esac
+
+          chmod +x "${CLOUDFLARED}"
+
+          "${CLOUDFLARED}" tunnel \
+            --metrics="${METRICS_URL}" \
+            --url "http://localhost:${PORT}" &
+
+          # The tunnel takes a moment to register and hand back a hostname.
+          JSON=""
+
+          for _ in $(seq 1 600); do
+            JSON="$(curl -fsS "${METRICS_URL}/quicktunnel" 2>/dev/null || true)"
+            [ -n "${JSON}" ] && break
+            sleep 0.1
+          done
+
+          if [ -z "${JSON}" ]; then
+            echo "The tunnel did not start" >&2
+            exit 1
+          fi
+
+          HOSTNAME="$(jq -r '.hostname' <<< "${JSON}")"
+          TUNNEL_URL="https://${HOSTNAME}"
+
+          echo "url=${TUNNEL_URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Linux desktop and audio
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /var/lib/apt/lists/*
+          sudo apt-get clean
+          sudo apt-get update
+
+          sudo apt-get install -y --no-install-recommends \
+            icewm \
+            xvfb \
+            libx11-6 \
+            libxtst6 \
+            libxfixes3 \
+            pulseaudio \
+            pulseaudio-utils
+
+          read -r DISPLAY_NUMBER < <(
+            Xvfb \
+              -displayfd 1 \
+              -screen 0 1920x1080x24 \
+              +extension XTEST \
+              +extension XFIXES \
+              -nolisten tcp
+          )
+
+          export DISPLAY=":$DISPLAY_NUMBER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+
+          echo "DISPLAY=$DISPLAY" >> "$GITHUB_ENV"
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+
+          pulseaudio --start --exit-idle-time=-1
+
+          pactl load-module module-null-sink \
+            sink_name=remote_desktop \
+            sink_properties=device.description=RemoteDesktop
+
+          pactl set-default-sink remote_desktop
+
+          icewm-session &
+
+      # Sound is a bonus: a machine without a loopback device still gets a
+      # desktop, so this step is allowed to end in a warning.
+      - name: Setup Windows audio
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          try {
+            Invoke-WebRequest `
+              https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip `
+              -OutFile "$env:RUNNER_TEMP\VBCABLE.zip"
+
+            Expand-Archive `
+              "$env:RUNNER_TEMP\VBCABLE.zip" `
+              -DestinationPath "$env:RUNNER_TEMP\VBCABLE" `
+              -Force
+
+            & "$env:RUNNER_TEMP\VBCABLE\VBCABLE_Setup_x64.exe" -i -h
+
+            Start-Service audiosrv
+
+            Install-Module AudioDeviceCmdlets -Force -Confirm:$false -ErrorAction Stop
+            Import-Module AudioDeviceCmdlets
+
+            $cable = Get-AudioDevice -List |
+              Where-Object { $_.Name -like "CABLE Input*" } |
+              Select-Object -First 1
+
+            if (-not $cable) {
+              throw "VB-CABLE playback device not found"
+            }
+
+            Set-AudioDevice -Index $cable.Index
+            Get-AudioDevice -Playback
+          } catch {
+            Write-Warning "No loopback device, the desktop will run without sound: $_"
+          }
+
+      - name: Run remote desktop
+        env:
+          TUNNEL_URL: ${{ steps.tunnel.outputs.url }}
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              # The runner has no usable sandbox for a Chromium that was
+              # installed by npm rather than by the package manager.
+              npx electron . --no-sandbox
+              ;;
+
+            Windows)
+              npx electron .
+              ;;
+
+            macOS)
+              npx electron .
+              ;;
+          esac
