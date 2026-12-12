@@ -345,14 +345,26 @@ jobs:
         run: |
           DB="/Library/Application Support/com.apple.TCC/TCC.db"
 
-          for CLIENT in com.github.Electron os-in-browser; do
-            sudo sqlite3 "${DB}" \
-              "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, policy_id, indirect_object_identifier_type, indirect_object_identifier, indirect_object_code_identity, flags, last_modified) VALUES ('kTCCServiceScreenCapture', '${CLIENT}', 0, 2, 2, 1, NULL, NULL, 0, 'UNUSED', NULL, 0, strftime('%s', 'now'));" \
-              || echo "The TCC database is read-only on this image: macOS will refuse the screen." >&2
+          # Two permissions, not one: Screen Recording lets the app see the
+          # desktop, Accessibility lets it move the mouse and type into it.
+          # Granting one is a picture that nothing can drive.
+          WRITABLE=1
+
+          for SERVICE in kTCCServiceScreenCapture kTCCServiceAccessibility; do
+            for CLIENT in com.github.Electron os-in-browser; do
+              if ! sudo sqlite3 "${DB}" \
+                "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, policy_id, indirect_object_identifier_type, indirect_object_identifier, indirect_object_code_identity, flags, last_modified) VALUES ('${SERVICE}', '${CLIENT}', 0, 2, 2, 1, NULL, NULL, 0, 'UNUSED', NULL, 0, strftime('%s', 'now'));"; then
+                WRITABLE=0
+              fi
+            done
           done
 
+          if [ "${WRITABLE}" = 0 ]; then
+            echo "The TCC database is read-only on this image: macOS will refuse the screen and the input." >&2
+          fi
+
           sudo sqlite3 "${DB}" \
-            "SELECT client, auth_value FROM access WHERE service = 'kTCCServiceScreenCapture';" \
+            "SELECT service, client, auth_value FROM access WHERE service LIKE 'kTCCServiceScreenCapture' OR service LIKE 'kTCCServiceAccessibility';" \
             || true
 
       # The other way to pre-approve a privacy permission without a person:
