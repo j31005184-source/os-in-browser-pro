@@ -40,8 +40,9 @@ ways to break, and a picture you can play a game on.
   screen. Text content wants sharp stills; games want frames.
 - The sender is `maintain-framerate` with a bitrate cap and high priority, so
   a tight link softens the picture instead of dropping frames.
-- Codec order is set explicitly: H.264 first, then VP8, VP9, AV1.
-- The receiver's playout delay and jitter buffer targets are pinned to zero.
+- Codec order is left to Chromium unless a codec is named in the workflow: one
+  less SDP to negotiate, and it is Chromium's own choice for screen content.
+  The receiver's playout delay and jitter buffer targets are pinned to zero.
 - Backgrounding switches are off in Electron, and the runner's display is kept
   awake: a throttled or sleeping window captures a frozen frame.
 - A **Refresh picture** button asks for a fresh keyframe, for the smear a
@@ -75,6 +76,7 @@ Close the tab to end the session, or stop the workflow run. Press and hold
 | `quality` | `low-latency` (720p60), `balanced` (900p60), `sharp` (1080p30) |
 | `codec` | `auto`, `h264`, `vp8`, `vp9`, `av1` |
 | `turn_url`, `turn_username`, `turn_credential` | optional TURN relay, for when the two ends cannot reach each other directly |
+| `tunnel_command` | optional: your own tunnel, when Cloudflare refuses a quick tunnel. It runs with `PORT` set, and the first `https` address it prints is the session URL |
 
 ## Running it locally
 
@@ -113,6 +115,7 @@ the same three builds as a release.
 | Symptom | Cause |
 | --- | --- |
 | No URL on the run page | The tunnel had no hostname: read the `Start tunnel` step. The URL is also printed in the job log. |
+| `Start tunnel` fails with 429 | Cloudflare rate limits account-less quick tunnels, per network and per moment. The workflow already retries six times over about four minutes. If it still refuses: cancel other runs of this workflow, wait a few minutes, or pass `tunnel_command` — `ssh -R 80:localhost:$PORT nokey@localhost.run` prints an `https` address and needs no account. |
 | The page loads but the picture stays black | The `Display capture` row on the runner's own window says why: usually no desktop session, or the display slept. |
 | Connected, and the page says "No video track has arrived" | The runner has nothing to send: its `Display capture` row and the `[encoder]` lines in the job log say why. |
 | Connected, with a video track, but 0 frames | The encoder never started. The job log's `[encoder]` line prints frames encoded and the reason it is limited; the page asks for a fresh keyframe by itself three times before giving up. |

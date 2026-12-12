@@ -66,6 +66,11 @@ on:
         type: string
         required: false
 
+      tunnel_command:
+        description: Your own tunnel command, if Cloudflare rate limits this repository's quick tunnel. It runs with PORT set, and the first https address it prints is used.
+        type: string
+        required: false
+
 jobs:
   desktop:
     name: URL
@@ -82,8 +87,6 @@ jobs:
 
     env:
       PORT: 8080
-      REMOTE_USER: ${{ inputs.username }}
-      REMOTE_PASS: ${{ inputs.password }}
       QUALITY: ${{ inputs.quality }}
       CODEC: ${{ inputs.codec }}
       TURN_URL: ${{ inputs.turn_url }}
@@ -93,10 +96,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
 
@@ -108,9 +111,45 @@ jobs:
 
       - name: Start tunnel
         id: tunnel
-        env:
-          METRICS_URL: localhost:8081
         run: |
+          # Read from the event, not from the step's env: the runner prints
+          # every step's env into the job log, and a tunnel command may
+          # carry a token.
+          TUNNEL_COMMAND="$(jq -r '.inputs.tunnel_command // ""' "$GITHUB_EVENT_PATH")"
+
+          if [ -n "${TUNNEL_COMMAND}" ]; then
+            echo "::add-mask::${TUNNEL_COMMAND}"
+
+            # Any tunnel that forwards ${PORT} and prints its public https
+            # address works here: ngrok, pinggy, localhost.run, bore.
+            bash -c "${TUNNEL_COMMAND}" > tunnel-custom.log 2>&1 &
+
+            CUSTOM_PID=$!
+            TUNNEL_URL=""
+
+            for _ in $(seq 1 600); do
+              TUNNEL_URL="$(grep -oE 'https://[^ "]+' tunnel-custom.log 2>/dev/null | head -n 1 || true)"
+              [ -n "${TUNNEL_URL}" ] && break
+
+              # A command that exited without printing an address is not
+              # going to print one later.
+              if ! kill -0 "${CUSTOM_PID}" 2>/dev/null; then
+                break
+              fi
+
+              sleep 0.5
+            done
+
+            if [ -z "${TUNNEL_URL}" ]; then
+              echo "Your tunnel command printed no https address:" >&2
+              tail -n 20 tunnel-custom.log >&2 || true
+              exit 1
+            fi
+
+            echo "url=${TUNNEL_URL}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           case "$RUNNER_OS" in
             Windows)
               CLOUDFLARED=./cloudflared.exe
@@ -139,26 +178,64 @@ jobs:
 
           chmod +x "${CLOUDFLARED}"
 
-          "${CLOUDFLARED}" tunnel \
-            --metrics="${METRICS_URL}" \
-            --url "http://localhost:${PORT}" &
+          # Cloudflare rate limits quick tunnels (HTTP 429), usually because
+          # another run is still holding one from the same network. The limit
+          # clears by itself, so the tunnel is retried instead of ending the
+          # run on the first refusal.
+          TUNNEL_URL=""
 
-          # The tunnel takes a moment to register and hand back a hostname.
-          JSON=""
+          for attempt in 1 2 3 4 5 6; do
+            METRICS_PORT="$((8081 + attempt))"
+            LOG="tunnel-${attempt}.log"
 
-          for _ in $(seq 1 600); do
-            JSON="$(curl -fsS "${METRICS_URL}/quicktunnel" 2>/dev/null || true)"
-            [ -n "${JSON}" ] && break
-            sleep 0.1
+            "${CLOUDFLARED}" tunnel \
+              --metrics="localhost:${METRICS_PORT}" \
+              --url "http://localhost:${PORT}" \
+              > "${LOG}" 2>&1 &
+
+            TUNNEL_PID=$!
+            JSON=""
+
+            for _ in $(seq 1 300); do
+              JSON="$(curl -fsS "localhost:${METRICS_PORT}/quicktunnel" 2>/dev/null || true)"
+              [ -n "${JSON}" ] && break
+
+              # A rate limit never answers on the metrics endpoint: it is
+              # written to the log, so the wait ends as soon as it is seen.
+              if grep -q "status 429" "${LOG}" 2>/dev/null; then
+                break
+              fi
+
+              sleep 0.2
+            done
+
+            HOSTNAME=""
+
+            if [ -n "${JSON}" ]; then
+              HOSTNAME="$(jq -r '.hostname // ""' <<< "${JSON}")"
+            fi
+
+            if [ -n "${HOSTNAME}" ]; then
+              TUNNEL_URL="https://${HOSTNAME}"
+              break
+            fi
+
+            echo "Tunnel attempt ${attempt} failed:" >&2
+
+            tail -n 3 "${LOG}" >&2 || true
+
+            kill "${TUNNEL_PID}" 2>/dev/null || true
+            wait "${TUNNEL_PID}" 2>/dev/null || true
+
+            sleep "$((attempt * 15))"
           done
 
-          if [ -z "${JSON}" ]; then
-            echo "The tunnel did not start" >&2
+          if [ -z "${TUNNEL_URL}" ]; then
+            echo "Cloudflare refused every quick tunnel. 429 is its rate limit" >&2
+            echo "on account-less tunnels: cancel any other run of this workflow," >&2
+            echo "wait a couple of minutes and run it again." >&2
             exit 1
           fi
-
-          HOSTNAME="$(jq -r '.hostname' <<< "${JSON}")"
-          TUNNEL_URL="https://${HOSTNAME}"
 
           echo "url=${TUNNEL_URL}" >> "$GITHUB_OUTPUT"
 
@@ -248,6 +325,17 @@ jobs:
         env:
           TUNNEL_URL: ${{ steps.tunnel.outputs.url }}
         run: |
+          # Read here instead of carried in this step's env: the runner
+          # prints every step's env into the job log, and the log of a public
+          # repository is public.
+          REMOTE_USER="$(jq -r '.inputs.username // ""' "$GITHUB_EVENT_PATH")"
+          echo "::add-mask::${REMOTE_USER}"
+          export REMOTE_USER
+
+          REMOTE_PASS="$(jq -r '.inputs.password // ""' "$GITHUB_EVENT_PATH")"
+          echo "::add-mask::${REMOTE_PASS}"
+          export REMOTE_PASS
+
           case "$RUNNER_OS" in
             Linux)
               # The runner has no usable sandbox for a Chromium that was
