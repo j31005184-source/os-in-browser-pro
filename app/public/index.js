@@ -10,6 +10,7 @@ const grab = document.getElementById("grab");
 const grabButton = document.getElementById("grab-button");
 const refreshButton = document.getElementById("refresh-button");
 const settingsButton = document.getElementById("settings-button");
+const diagnostics = document.getElementById("diagnostics");
 
 const controls = {
 	sensitivity: document.getElementById("sensitivity"),
@@ -33,6 +34,7 @@ let started = false;
 let picture = false;
 let trouble = false;
 let message = "Connecting…";
+let lastStats = null;
 
 applySettings();
 
@@ -43,6 +45,12 @@ bindInput({ video, peer, codeMap, settings });
 peer.addEventListener("state", ({ detail }) => {
 	message = detail.message ?? "…";
 
+	/*
+	 * A new connection starts with no track at all, and a stale picture
+	 * flag would let the page claim one that never arrives.
+	 */
+	if (detail.state === "connecting" || detail.state === "waiting") picture = false;
+
 	if (detail.state === "connected") trouble = false;
 	if (detail.state === "reconnecting" || detail.state === "closed") trouble = true;
 
@@ -50,18 +58,32 @@ peer.addEventListener("state", ({ detail }) => {
 });
 
 peer.addEventListener("track", ({ detail }) => {
-	video.srcObject = detail.stream;
+	/*
+	 * The stream is the peer's own and carries both tracks, so it is
+	 * attached once: attaching it again for the audio track restarts the
+	 * picture for no reason.
+	 */
+	if (video.srcObject !== detail.stream) {
+		video.srcObject = detail.stream;
 
-	// Muted autoplay is allowed everywhere, so the picture starts on its
-	// own and sound waits for the click that starts the session.
-	video.play().catch(() => {});
+		// Muted autoplay is allowed everywhere, so the picture starts on
+		// its own and sound waits for the click that starts the session.
+		video.play().catch(() => {});
+	}
 
-	picture = true;
+	// An audio track on its own is not a picture, so it does not offer a
+	// start button that leads to a black screen.
+	if (detail.track.kind === "video") picture = true;
 
 	render();
 });
 
-peer.addEventListener("stats", ({ detail }) => hud.update(detail));
+peer.addEventListener("stats", ({ detail }) => {
+	lastStats = detail;
+
+	hud.update(detail);
+	render();
+});
 
 peer.addEventListener("bye", () => {
 	started = false;
@@ -166,6 +188,29 @@ function render() {
 	status.textContent = message;
 
 	grab.hidden = !(started && overlay.hidden && !locked);
+
+	if (diagnostics) diagnostics.textContent = describe();
+}
+
+/*
+ * The line that turns "it says it is connected but there is no picture" into
+ * a sentence: no track at all, a track that never decoded a frame, or a
+ * picture with the numbers that explain what it costs.
+ */
+function describe() {
+	const state = peer.pc?.connectionState ?? "no connection";
+
+	if (!picture) return `Connection: ${state}. No video track has arrived from the runner.`;
+
+	if (!lastStats) return `Connection: ${state}. Video track received, no frame measured yet.`;
+
+	return (
+		`Connection: ${state}. ${lastStats.frames} frames decoded, ` +
+		`${lastStats.width}×${lastStats.height}, ` +
+		`${(lastStats.bitrate / 1e6).toFixed(1)} Mb/s, ` +
+		`${(lastStats.loss * 100).toFixed(1)}% loss` +
+		`${lastStats.relayed ? ", through a relay" : ""}.`
+	);
 }
 
 /*

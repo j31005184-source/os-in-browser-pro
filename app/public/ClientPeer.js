@@ -25,6 +25,7 @@ const KEEP_ALIVE = 10000;
  */
 export default class ClientPeer extends EventTarget {
 	pc = null;
+	stream = null;
 	screen = null;
 
 	#socket = null;
@@ -43,6 +44,9 @@ export default class ClientPeer extends EventTarget {
 	#lastBytes = null;
 	#lastLost = null;
 	#lastReceived = null;
+
+	#lastFrames = 0;
+	#nudgeTimer = 0;
 
 	constructor() {
 		super();
@@ -202,6 +206,7 @@ export default class ClientPeer extends EventTarget {
 		});
 
 		this.pc = pc;
+		this.stream = new MediaStream();
 
 		pc.addEventListener("negotiationneeded", () => this.#negotiate());
 		pc.addEventListener("icecandidate", ({ candidate }) => {
@@ -260,10 +265,16 @@ export default class ClientPeer extends EventTarget {
 		}
 	}
 
-	#onTrack({ streams, track, receiver }) {
-		const [stream] = streams;
-
-		if (!stream) return;
+	#onTrack({ track, receiver }) {
+		/*
+		 * The stream is ours, not the event's: a track can arrive in no
+		 * stream at all (an SDP whose msid is a dash), and a viewer that
+		 * waits for event.streams shows a black screen with no error
+		 * anywhere, which is the hardest failure there is to read.
+		 */
+		if (this.stream && !this.stream.getTracks().includes(track)) {
+			this.stream.addTrack(track);
+		}
 
 		/*
 		 * The browser buffers a little of every stream to smooth out jitter,
@@ -292,7 +303,7 @@ export default class ClientPeer extends EventTarget {
 			this.#restart("The runner's display ended");
 		});
 
-		this.dispatchEvent(new CustomEvent("track", { detail: { stream, track } }));
+		this.dispatchEvent(new CustomEvent("track", { detail: { stream: this.stream, track } }));
 	}
 
 	#onConnectionStateChange() {
@@ -306,6 +317,7 @@ export default class ClientPeer extends EventTarget {
 
 				this.#setState("connected", "Connected");
 				this.#startStats();
+				this.#nudgeFrames();
 
 				break;
 			}
@@ -387,7 +399,10 @@ export default class ClientPeer extends EventTarget {
 		}
 
 		this.#channels.clear();
+		this.stream = null;
 		this.screen = null;
+
+		clearTimeout(this.#nudgeTimer);
 	}
 
 	#initializeDataChannels() {
@@ -524,9 +539,13 @@ export default class ClientPeer extends EventTarget {
 		this.#lastLost = lost;
 		this.#lastReceived = received;
 
+		this.#lastFrames = video?.framesDecoded ?? 0;
+
 		this.dispatchEvent(new CustomEvent("stats", {
 			detail: {
 				framesPerSecond: video?.framesPerSecond ?? 0,
+				frames: this.#lastFrames,
+				bytes,
 				width: video?.frameWidth ?? 0,
 				height: video?.frameHeight ?? 0,
 				bitrate,
@@ -536,6 +555,31 @@ export default class ClientPeer extends EventTarget {
 				relayed: isRelayed(report, pair)
 			}
 		}));
+	}
+
+	/*
+	 * A session can be connected while the encoder has never sent a frame:
+	 * the first keyframe was lost, or the sender was tuned before the
+	 * transport was up. Asking for a fresh one a few times costs nothing,
+	 * because it stops the moment a frame has been decoded.
+	 */
+	#nudgeFrames() {
+		clearTimeout(this.#nudgeTimer);
+
+		let attempts = 0;
+
+		const nudge = () => {
+			if (this.#stopped || !this.pc || this.#lastFrames > 0) return;
+			if (attempts >= 3) return;
+
+			attempts += 1;
+
+			this.refresh();
+
+			this.#nudgeTimer = setTimeout(nudge, 2000);
+		};
+
+		this.#nudgeTimer = setTimeout(nudge, 2000);
 	}
 
 	/*

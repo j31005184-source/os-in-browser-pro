@@ -149,6 +149,12 @@ h1 {
 	color: var(--muted);
 }
 
+#diagnostics {
+	color: var(--muted);
+	font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+	overflow-wrap: anywhere;
+}
+
 details {
 	display: grid;
 	gap: 10px;

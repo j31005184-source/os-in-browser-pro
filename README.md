@@ -114,6 +114,9 @@ the same three builds as a release.
 | --- | --- |
 | No URL on the run page | The tunnel had no hostname: read the `Start tunnel` step. The URL is also printed in the job log. |
 | The page loads but the picture stays black | The `Display capture` row on the runner's own window says why: usually no desktop session, or the display slept. |
+| Connected, and the page says "No video track has arrived" | The runner has nothing to send: its `Display capture` row and the `[encoder]` lines in the job log say why. |
+| Connected, with a video track, but 0 frames | The encoder never started. The job log's `[encoder]` line prints frames encoded and the reason it is limited; the page asks for a fresh keyframe by itself three times before giving up. |
+| Connected, frames and bitrate climb, picture is black | The runner is sending a black screen: on macOS that is the screen recording permission, which a headless runner cannot grant. Use `windows-latest` or `ubuntu-latest`. |
 | "Waiting for the runner's display…" forever | Capture never succeeded; the same row has the error. |
 | Connected, but clicks do nothing | `native-apis` failed to load, which is logged at startup: the platform has no prebuilt addon. |
 | The picture is smooth, the mouse is not | The tunnel is fine and the encoder is busy: check `limited by` on the runner window. |

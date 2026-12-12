@@ -54,6 +54,7 @@ export default class ServerPeer extends RTCPeerConnection {
 	#statsTimer = null;
 	#lastBytes = null;
 	#disconnectedTimer = null;
+	#sampleCount = 0;
 
 	#remoteReady = deferred();
 
@@ -130,12 +131,16 @@ export default class ServerPeer extends RTCPeerConnection {
 		this.#scale = scaleFor(stream, this.#preset);
 
 		for (const track of stream.getTracks()) {
-			const transceiver = this.addTransceiver(track, {
-				direction: "sendonly",
-				streams: [stream]
-			});
+			/*
+			 * addTrack, not addTransceiver: Chromium writes no stream id for
+			 * addTransceiver(track, …) (the SDP says a=msid:- <id>), and the
+			 * viewer then gets a track that belongs to no stream at all. That
+			 * is a connected session with a black picture and no error
+			 * anywhere, which is exactly the failure that is hardest to read.
+			 */
+			const sender = this.addTrack(track, stream);
 
-			if (track.kind === "video") this.#preferCodecs(transceiver);
+			if (track.kind === "video") this.#preferCodecs(this.#transceiverOf(sender));
 		}
 
 		this.#initializeDataChannels();
@@ -380,7 +385,14 @@ export default class ServerPeer extends RTCPeerConnection {
 					encoding.maxFramerate = preset.frameRate;
 					encoding.priority = "high";
 					encoding.networkPriority = "high";
-					encoding.scaleResolutionDownBy = this.#scale;
+
+					/*
+					 * Only a real downscale is applied. A fractional 1.07 for
+					 * a screen that is barely wider than the preset buys
+					 * nothing and is one more thing the encoder has to
+					 * accept.
+					 */
+					encoding.scaleResolutionDownBy = this.#scale >= 1.25 ? this.#scale : 1;
 				}
 
 				await sender.setParameters(parameters);
@@ -390,7 +402,25 @@ export default class ServerPeer extends RTCPeerConnection {
 		}
 	}
 
+	/*
+	 * A sender has no way back to its transceiver, so it is looked up: the
+	 * codec preferences live on the transceiver, and the track was added
+	 * with addTrack for the stream id in the SDP.
+	 */
+	#transceiverOf(sender) {
+		if (!sender) return null;
+
+		return this.getTransceivers().find((transceiver) => transceiver.sender === sender) ?? null;
+	}
+
 	#preferCodecs(transceiver) {
+		/*
+		 * Chromium's own choice for screen content is good, and its SDP is
+		 * delicate, so nothing is reordered unless a codec was asked for by
+		 * name in the workflow.
+		 */
+		if (!transceiver || this.#codec === "auto") return;
+
 		const capabilities = RTCRtpSender.getCapabilities?.("video");
 
 		if (!capabilities) return;
@@ -442,6 +472,21 @@ export default class ServerPeer extends RTCPeerConnection {
 		const previous = this.#lastBytes ?? bytes;
 
 		this.#lastBytes = bytes;
+		this.#sampleCount += 1;
+
+		/*
+		 * Also into the run log, so a session with no picture can be read
+		 * from outside the app: an encoder at zero frames is the runner's
+		 * problem, one at sixty is everybody else's.
+		 */
+		if (this.#sampleCount % 5 === 0) {
+			console.log(
+				`[encoder] ${Math.round(video?.framesPerSecond ?? 0)} fps, ` +
+				`${video?.framesEncoded ?? 0} frames encoded, ` +
+				`${(bytes / 1e6).toFixed(2)} MB sent, ` +
+				`limited by ${video?.qualityLimitationReason ?? "none"}`
+			);
+		}
 
 		this.#onStats({
 			framesPerSecond: video?.framesPerSecond ?? 0,
