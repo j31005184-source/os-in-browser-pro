@@ -156,7 +156,7 @@ the same three builds as a release.
 | The page loads but the picture stays black | The `Display capture` row on the runner's own window says why: usually no desktop session, or the display slept. |
 | Connected, and the page says "No video track has arrived" | The runner has nothing to send: its `Display capture` row and the `[encoder]` lines in the job log say why. |
 | Connected, with a video track, but 0 frames | The encoder never started. The job log's `[encoder]` line prints frames encoded and the reason it is limited; the page asks for a fresh keyframe by itself three times before giving up. |
-| macOS says "macOS refused screen recording: a runner has nobody to click Allow" | The app cannot approve its own Screen Recording, so the workflow tries both routes: the TCC database and a configuration profile. Where the image allows neither, there is no path, and `windows-latest` or `ubuntu-latest` is the desktop that works. |
+| macOS says "macOS refused screen recording: a runner has nobody to click Allow" | The app cannot approve its own Screen Recording, so the workflow writes the grant into the TCC database for both permissions and both bundle ids, and logs what happened. Where the image makes that database read-only there is no path, and `windows-latest` or `ubuntu-latest` is the desktop that works. |
 | The picture works, nothing moves | Read the `native-apis loaded for <platform>/<arch>` line in the job log. When it is absent, that platform has no prebuilt addon and only the screen can work. On macOS it also means Accessibility was not granted, which is a second permission next to the screen. |
 | The picture is delayed rather than choppy | The encoder is behind: `limited by cpu` in the `[encoder]` line means the frames it cannot encode are queueing, and the capture is already being asked for half as many. `limited by bandwidth` means the link: a lower Picture preset, or TURN. |
 | "Waiting for the runner's display…" forever | Capture never succeeded; the same row has the error. |
@@ -173,12 +173,11 @@ the same three builds as a release.
   permissions, not one.** Screen Recording lets the app see the desktop,
   Accessibility lets it move the mouse and type into it — a session granted
   only the first is a picture that nothing can drive. Both dialogs need
-  somebody to click Allow, and a runner has nobody. The workflow tries both
-  ways of granting them without a person — the TCC database for both
-  permissions, and the configuration profile an MDM would send for the screen
-  — and logs what each one said. Where the image allows neither, the page says
-  so instead of waiting, and `windows-latest` or `ubuntu-latest` is the
-  desktop that needs no permission at all.
+  somebody to click Allow, and a runner has nobody, so the workflow writes
+  both grants into the TCC database for both bundle ids and logs what the
+  database said. Where the image makes it read-only, the page says so instead
+  of waiting, and `windows-latest` or `ubuntu-latest` is the desktop that
+  needs no permission at all.
 - Everything the app is doing is in the job log: the platform and preset it
   started with, every capture attempt with its reason, which screen source it
   picked, whether the input addon loaded, and the encoder's frames, bytes and
