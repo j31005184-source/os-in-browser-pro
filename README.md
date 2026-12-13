@@ -147,6 +147,35 @@ the same three builds as a release.
 - **Keep the tab in front.** A background tab is a throttled tab, in every
   browser, whatever the flags on the other side.
 
+### Adding a GPU
+
+Hosted `windows-latest` and `ubuntu-latest` runners never have a GPU, and
+nothing in a workflow can give them one. There are two ways to get one:
+
+- **A GitHub GPU larger runner**, an NVIDIA Tesla T4 with 4 CPUs, 28 GB of
+  memory and 16 GB of VRAM. It is a larger runner, so it needs an
+  **organization** on GitHub Team or Enterprise Cloud (not a personal account),
+  and it is billed by the minute even on a public repository. Create it in
+  **Organization → Settings → Actions → Runners → New runner → New
+  GitHub-hosted runner**: under **Partner** images pick the GPU-optimized
+  image, and under the **GPU-powered** size pick the T4. A larger runner's
+  name is also a label, so put that name in the `runner` input.
+- **A self-hosted runner on your own PC**, which works on any account and
+  costs no Actions minutes. Add it in **Settings → Actions → Runners → New
+  self-hosted runner**, give it the label `gpu` with `--labels gpu`, and put
+  `gpu` in the `runner` input. Its name is also its label.
+
+On a self-hosted **Windows** PC, start the runner with `run.cmd` from the
+session you are logged into, not as a service: a service runs in session 0,
+which has no desktop to capture. Then the desktop, the encoder and the guest
+all have the real GPU. On a self-hosted **Linux** PC the workflow starts its
+own Xvfb display, so that desktop is virtual and only the encoder has the
+GPU. Either way the machine has to stay awake for the whole session: it is
+the desktop being streamed.
+
+Without a GPU the encoder is software, which is why the `gaming` preset
+exists, and the desktop draws with WARP on Windows or Mesa on Linux.
+
 ## Troubleshooting
 
 | Symptom | Cause |
