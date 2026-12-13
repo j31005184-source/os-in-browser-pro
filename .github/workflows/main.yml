@@ -18,6 +18,11 @@ on:
           - ubuntu-latest
           - macos-latest
 
+      runner:
+        description: A larger runner's label, if your account has one with a GPU. Empty uses the operating system above; hosted runners have no GPU
+        type: string
+        required: false
+
       username:
         description: Username
         type: string
@@ -86,7 +91,7 @@ on:
 jobs:
   desktop:
     name: URL
-    runs-on: ${{ inputs.os }}
+    runs-on: ${{ inputs.runner || inputs.os }}
 
     # The environment is what puts the session URL on the run page, so it
     # has to carry the run id: every run is its own environment.
@@ -266,7 +271,10 @@ jobs:
             libxtst6 \
             libxfixes3 \
             pulseaudio \
-            pulseaudio-utils
+            pulseaudio-utils \
+            mesa-utils \
+            libgl1-mesa-dri \
+            libvulkan1
 
           read -r DISPLAY_NUMBER < <(
             Xvfb \
@@ -293,6 +301,11 @@ jobs:
             sink_properties=device.description=RemoteDesktop
 
           pactl set-default-sink remote_desktop
+
+          # The runner has no GPU, so Mesa's software rasteriser is the one
+          # the desktop gets: an OpenGL and a Vulkan device, which is what a
+          # game needs to open at all. Into the log so the renderer is known.
+          glxinfo -B 2>/dev/null | head -n 5 || true
 
           icewm-session &
 

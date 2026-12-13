@@ -41,6 +41,15 @@ ways to break, and a picture you can play a game on.
   screen. Text content wants sharp stills; games want frames.
 - The sender is `maintain-framerate` with a bitrate cap and high priority, so
   a tight link softens the picture instead of dropping frames.
+- **The frame rate drops to keep the delay down.** An encoder that falls
+  behind the capture does not drop the frames it cannot encode: it queues
+  them, and the picture arrives one queue later for as long as the run lasts.
+  When the encoder says it is limited for three seconds, the capture is asked
+  for half as many frames, and asked for more once it has room again. The job
+  log's `[encoder]` line prints the rate it asked for.
+- **VP8 first for gaming.** A runner has no hardware encoder, and VP8 is the
+  cheapest software one, so the `gaming` preset prefers it; every other preset
+  leaves the choice to Chromium.
 - Codec order is left to Chromium unless a codec is named in the workflow: one
   less SDP to negotiate, and it is Chromium's own choice for screen content.
   The receiver's playout delay and jitter buffer targets are pinned to zero.
@@ -89,6 +98,7 @@ Close the tab to end the session, or stop the workflow run. Press and hold
 | Input | What it does |
 | --- | --- |
 | `os` | `windows-latest`, `ubuntu-latest` or `macos-latest`. macOS needs a screen-recording grant that a runner can only be given by writing the TCC database, which the workflow tries and which some images forbid |
+| `runner` | optional: a larger runner's label, if your account has one with a GPU. Empty uses the operating system above — hosted runners have no GPU, and the Linux desktop falls back to Mesa's software OpenGL and Vulkan |
 | `username`, `password` | HTTP basic auth for the page and the socket |
 | `quality` | `gaming` (960×540, 60 fps), `low-latency` (720p60), `balanced` (900p60), `sharp` (1080p30) |
 | `fps` | `preset` keeps the preset's frame rate; 60, 90 or 120 lift the cap |
@@ -148,6 +158,7 @@ the same three builds as a release.
 | Connected, with a video track, but 0 frames | The encoder never started. The job log's `[encoder]` line prints frames encoded and the reason it is limited; the page asks for a fresh keyframe by itself three times before giving up. |
 | macOS says "macOS refused screen recording: a runner has nobody to click Allow" | The app cannot approve its own Screen Recording, so the workflow tries both routes: the TCC database and a configuration profile. Where the image allows neither, there is no path, and `windows-latest` or `ubuntu-latest` is the desktop that works. |
 | The picture works, nothing moves | Read the `native-apis loaded for <platform>/<arch>` line in the job log. When it is absent, that platform has no prebuilt addon and only the screen can work. On macOS it also means Accessibility was not granted, which is a second permission next to the screen. |
+| The picture is delayed rather than choppy | The encoder is behind: `limited by cpu` in the `[encoder]` line means the frames it cannot encode are queueing, and the capture is already being asked for half as many. `limited by bandwidth` means the link: a lower Picture preset, or TURN. |
 | "Waiting for the runner's display…" forever | Capture never succeeded; the same row has the error. |
 | Connected, but clicks do nothing | `native-apis` failed to load, which is logged at startup: the platform has no prebuilt addon. |
 | The picture is smooth, the mouse is not | The tunnel is fine and the encoder is busy: check `limited by` on the runner window. |
@@ -174,6 +185,12 @@ the same three builds as a release.
   limit every five seconds.
 - One viewer at a time, by design: two cursors on one pointer is not a
   feature.
+- **Hosted runners have no GPU.** The encoder is software on both Windows and
+  Linux, which is why the frame rate matters more than the bitrate. On Linux
+  the workflow installs Mesa, so the desktop still has an OpenGL and a Vulkan
+  device to draw with; on Windows it has WARP for Direct3D. If your account
+  has a larger runner with a GPU, pass its label in `runner` and the encoder
+  is that one.
 - The screen is a VM's screen. There is no GPU, so the encoder is software,
   and a game that needs DirectX will run on a software rasteriser or not at
   all. This is a desktop in a browser, not a gaming PC.

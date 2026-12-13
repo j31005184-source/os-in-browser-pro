@@ -27,12 +27,25 @@ try {
 const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
 /*
+ * An encoder that cannot keep up does not drop the frames it cannot encode:
+ * they queue inside it, and the queue is a picture that arrives later and
+ * later. Below this many frames a second there is nothing worth watching, so
+ * this is the floor the capture is taken down to.
+ */
+const MIN_FRAMERATE = 15;
+
+/*
  * Chromium picks a codec for screen content that is not the one to play a
  * game with, so the order is set here. The viewer has to support the first
  * entry; the rest are fallbacks, and "auto" keeps every codec it offers.
  */
 const CODEC_ORDER = Object.freeze({
-	auto: ["video/h264", "video/vp8", "video/vp9", "video/av1"],
+	/*
+	 * A runner has no hardware encoder, so the cheapest software one is the
+	 * one that keeps the frame rate up, and that is VP8. H.264 stays for a
+	 * sharper picture when a codec is chosen by name.
+	 */
+	gaming: ["video/vp8", "video/h264", "video/vp9", "video/av1"],
 	h264: ["video/h264"],
 	vp8: ["video/vp8"],
 	vp9: ["video/vp9"],
@@ -61,6 +74,10 @@ export default class ServerPeer extends RTCPeerConnection {
 	#disconnectedTimer = null;
 	#sampleCount = 0;
 	#stopStatus = null;
+
+	#captureFrameRate = 0;
+	#limitedSamples = 0;
+	#freeSamples = 0;
 
 	#remoteReady = deferred();
 
@@ -147,6 +164,7 @@ export default class ServerPeer extends RTCPeerConnection {
 		 */
 		this.#stream = stream;
 		this.#scale = scaleFor(stream, this.#preset);
+		this.#captureFrameRate = this.#preset.frameRate;
 
 		for (const track of stream.getTracks()) {
 			/*
@@ -230,6 +248,9 @@ export default class ServerPeer extends RTCPeerConnection {
 		this.#preset = preset;
 		this.#presetName = name;
 		this.#scale = scaleFor(this.#stream, preset);
+		this.#captureFrameRate = preset.frameRate;
+		this.#limitedSamples = 0;
+		this.#freeSamples = 0;
 
 		for (const track of this.#stream?.getVideoTracks() ?? []) {
 			track.applyConstraints({ frameRate: { max: preset.frameRate } }).catch(() => {});
@@ -406,6 +427,7 @@ export default class ServerPeer extends RTCPeerConnection {
 
 	async #applyEncoderSettings() {
 		const preset = this.#preset;
+		const frameRate = this.#captureFrameRate || preset.frameRate;
 
 		for (const sender of this.getSenders()) {
 			if (sender.track?.kind !== "video") continue;
@@ -424,7 +446,7 @@ export default class ServerPeer extends RTCPeerConnection {
 
 				for (const encoding of parameters.encodings) {
 					encoding.maxBitrate = preset.maxBitrate;
-					encoding.maxFramerate = preset.frameRate;
+					encoding.maxFramerate = frameRate;
 					encoding.priority = "high";
 					encoding.networkPriority = "high";
 
@@ -456,18 +478,23 @@ export default class ServerPeer extends RTCPeerConnection {
 	}
 
 	#preferCodecs(transceiver) {
+		if (!transceiver) return;
+
 		/*
 		 * Chromium's own choice for screen content is good, and its SDP is
-		 * delicate, so nothing is reordered unless a codec was asked for by
-		 * name in the workflow.
+		 * delicate, so the order is only changed for a codec asked for by
+		 * name, or for the gaming preset, which wants the cheapest software
+		 * encoder a runner without a GPU can run.
 		 */
-		if (!transceiver || this.#codec === "auto") return;
+		const order = this.#codec === "auto"
+			? (this.#presetName === "gaming" ? CODEC_ORDER.gaming : null)
+			: CODEC_ORDER[this.#codec];
+
+		if (!order) return;
 
 		const capabilities = RTCRtpSender.getCapabilities?.("video");
 
 		if (!capabilities) return;
-
-		const order = CODEC_ORDER[this.#codec] ?? CODEC_ORDER.auto;
 		const rank = (codec) => {
 			const index = order.indexOf(codec.mimeType.toLowerCase());
 
@@ -494,6 +521,48 @@ export default class ServerPeer extends RTCPeerConnection {
 		this.#lastBytes = null;
 	}
 
+	/*
+	 * The delay nobody can see: an encoder that falls behind the capture does
+	 * not drop the frames it cannot encode, it queues them, so the picture
+	 * arrives one queue later for as long as the job runs. Asking the capture
+	 * for fewer frames drains that queue — the picture is less smooth and
+	 * arrives now, which is the trade a game wants. It goes back up when the
+	 * encoder has room again.
+	 */
+	#adapt(limitation) {
+		const limit = this.#preset.frameRate;
+
+		if (this.#captureFrameRate === 0) this.#captureFrameRate = limit;
+
+		if (limitation === "none") {
+			this.#freeSamples += 1;
+			this.#limitedSamples = 0;
+		} else {
+			this.#limitedSamples += 1;
+			this.#freeSamples = 0;
+		}
+
+		if (this.#limitedSamples === 3 && this.#captureFrameRate > MIN_FRAMERATE) {
+			this.#setCaptureFrameRate(Math.max(MIN_FRAMERATE, Math.round(this.#captureFrameRate / 2)));
+		}
+
+		if (this.#freeSamples === 10 && this.#captureFrameRate < limit) {
+			this.#setCaptureFrameRate(Math.min(limit, this.#captureFrameRate + 15));
+		}
+	}
+
+	#setCaptureFrameRate(frameRate) {
+		this.#captureFrameRate = frameRate;
+
+		console.log(`[encoder] asking the capture for ${frameRate} fps, of ${this.#preset.frameRate}`);
+
+		for (const track of this.#stream?.getVideoTracks() ?? []) {
+			track.applyConstraints({ frameRate: { max: frameRate } }).catch(() => {});
+		}
+
+		this.#applyEncoderSettings().catch(() => {});
+	}
+
 	async #sample() {
 		if (this.connectionState !== "connected") return;
 
@@ -509,6 +578,8 @@ export default class ServerPeer extends RTCPeerConnection {
 				pair = entry;
 			}
 		}
+
+		this.#adapt(video?.qualityLimitationReason ?? "none");
 
 		const bytes = video?.bytesSent ?? 0;
 		const previous = this.#lastBytes ?? bytes;
@@ -526,6 +597,7 @@ export default class ServerPeer extends RTCPeerConnection {
 				`[encoder] ${Math.round(video?.framesPerSecond ?? 0)} fps, ` +
 				`${video?.framesEncoded ?? 0} frames encoded, ` +
 				`${(bytes / 1e6).toFixed(2)} MB sent, ` +
+				`${this.#captureFrameRate} fps asked of the capture, ` +
 				`limited by ${video?.qualityLimitationReason ?? "none"}`
 			);
 		}
