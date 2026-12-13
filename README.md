@@ -98,7 +98,7 @@ Close the tab to end the session, or stop the workflow run. Press and hold
 | Input | What it does |
 | --- | --- |
 | `os` | `windows-latest`, `ubuntu-latest` or `macos-latest`. macOS needs a screen-recording grant that a runner can only be given by writing the TCC database, which the workflow tries and which some images forbid |
-| `runner` | optional: a larger runner's label, if your account has one with a GPU. Empty uses the operating system above — hosted runners have no GPU, and the Linux desktop falls back to Mesa's software OpenGL and Vulkan |
+| `runner` | optional: one runner label, not a path, and empty uses `os`. For a GPU, `gpu` if you configured a self-hosted runner with `--labels gpu`, or the name you gave a GPU larger runner — copy the exact label from **Actions → Runners** → ⋯ → **Copy label**. A hosted GPU runner is a Tesla T4; a self-hosted one is whatever that PC has. When this is filled, `os` no longer picks the machine |
 | `username`, `password` | HTTP basic auth for the page and the socket |
 | `quality` | `gaming` (960×540, 60 fps), `low-latency` (720p60), `balanced` (900p60), `sharp` (1080p30) |
 | `fps` | `preset` keeps the preset's frame rate; 60, 90 or 120 lift the cap |
