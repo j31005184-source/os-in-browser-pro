@@ -3,10 +3,11 @@
  *
  * A gaming mouse reports a thousand raw updates a second and a high
  * refresh display paints sixty to a hundred and fifty frames in the same
- * time. Sending an event for each update puts a thousand messages a second
- * on a tunnel that carries a screen, and the queue that builds up is the
- * lag the cursor feels. Everything that happens during one frame is folded
- * into one message, sent with that frame.
+ * time. Movement is sent the moment it arrives while the channel has room,
+ * so a shot is not aimed a frame late; when the channel backs up, what
+ * happened during one frame is folded into one message, because a queue of
+ * stale positions on a tunnel that also carries a screen is the lag the
+ * cursor feels. Scroll is always folded per frame: a wheel has no aim.
  *
  * A click carries the position it happened at, because a move and a click
  * travel on different channels and there is no order between them.
@@ -312,15 +313,29 @@ export function bindInput({ video, peer, codeMap, settings }) {
 			pendingMove = message;
 		}
 
-		if (!moveFrame) moveFrame = requestAnimationFrame(flushMove);
+		/*
+		 * Out now, not at the next frame: a raw update is already on its
+		 * way to the game, and a display frame spent accumulating is a
+		 * display frame of aim. Only a channel that says it is busy waits
+		 * for the next frame, and only while it stays busy.
+		 */
+		if (!moveFrame) flushMove();
 	}
 
 	function flushMove() {
 		moveFrame = 0;
 
-		const message = takeMove();
+		if (!pendingMove) return;
 
-		if (message) peer.sendPointerMove(message);
+		const result = peer.sendPointerMove(pendingMove);
+
+		if (result !== "busy") {
+			pendingMove = null;
+
+			return;
+		}
+
+		moveFrame = requestAnimationFrame(flushMove);
 	}
 
 	function takeMove() {

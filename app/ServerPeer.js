@@ -35,6 +35,12 @@ const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 const MIN_FRAMERATE = 15;
 
 /*
+ * Presets whose whole job is to keep a software encoder ahead of the
+ * capture, and so want the cheapest software codec first.
+ */
+const SOFTWARE_FIRST = new Set(["gaming", "high-refresh"]);
+
+/*
  * Chromium picks a codec for screen content that is not the one to play a
  * game with, so the order is set here. The viewer has to support the first
  * entry; the rest are fallbacks, and "auto" keeps every codec it offers.
@@ -483,11 +489,11 @@ export default class ServerPeer extends RTCPeerConnection {
 		/*
 		 * Chromium's own choice for screen content is good, and its SDP is
 		 * delicate, so the order is only changed for a codec asked for by
-		 * name, or for the gaming preset, which wants the cheapest software
-		 * encoder a runner without a GPU can run.
+		 * name, or for a frame-rate preset, which wants the cheapest
+		 * software encoder a runner without a GPU can run.
 		 */
 		const order = this.#codec === "auto"
-			? (this.#presetName === "gaming" ? CODEC_ORDER.gaming : null)
+			? (SOFTWARE_FIRST.has(this.#presetName) ? CODEC_ORDER.gaming : null)
 			: CODEC_ORDER[this.#codec];
 
 		if (!order) return;

@@ -16,6 +16,14 @@ const STATS_INTERVAL = 1000;
 const KEEP_ALIVE = 10000;
 
 /*
+ * Bytes a movement channel may have waiting before the caller folds
+ * movement into one message per frame instead of sending it as it happens.
+ * A channel that has not drained is a tunnel that is busy, and more
+ * positions queued into it only arrive older.
+ */
+const MOVE_BACKLOG = 1024;
+
+/*
  * The viewer's half of the connection.
  *
  * It owns the signaling socket, the peer connection and the data channels,
@@ -116,8 +124,14 @@ export default class ClientPeer extends EventTarget {
 		return true;
 	}
 
+	/*
+	 * Returns "sent", "busy" or "closed". Movement is the one thing sent
+	 * the moment it happens: waiting for the next painted frame is up to a
+	 * frame of aim the player paid for, and the channel only says "busy"
+	 * when its queue is already deep enough to be the lag itself.
+	 */
 	sendPointerMove(message) {
-		this.#sendBinary(CHANNEL.POINTER_MOVE, encodePointerMove(message));
+		return this.#sendBinary(CHANNEL.POINTER_MOVE, encodePointerMove(message), MOVE_BACKLOG);
 	}
 
 	sendPointerButton(message) {
@@ -446,15 +460,20 @@ export default class ClientPeer extends EventTarget {
 		}
 	}
 
-	#sendBinary(id, payload) {
+	#sendBinary(id, payload, backlog = Infinity) {
 		const channel = this.#channels.get(id);
 
-		if (channel?.readyState !== "open") return;
+		if (channel?.readyState !== "open") return "closed";
+
+		if (channel.bufferedAmount > backlog) return "busy";
 
 		try {
 			channel.send(payload);
+
+			return "sent";
 		} catch {
 			// The channel closed between the check and the send.
+			return "closed";
 		}
 	}
 

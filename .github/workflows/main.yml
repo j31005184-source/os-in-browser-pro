@@ -41,6 +41,7 @@ on:
         default: gaming
         options:
           - gaming
+          - high-refresh
           - low-latency
           - balanced
           - sharp
@@ -276,14 +277,35 @@ jobs:
             libgl1-mesa-dri \
             libvulkan1
 
+          # The virtual desktop is the preset's size, not a 1080p canvas
+          # scaled down afterwards: at the gaming preset a game drawn by
+          # Mesa's software rasteriser has four times fewer pixels to fill,
+          # and the capture is already the size the encoder sends.
+          case "${QUALITY}" in
+            high-refresh) DESKTOP=640x360 ;;
+            low-latency) DESKTOP=1280x720 ;;
+            balanced) DESKTOP=1600x900 ;;
+            sharp) DESKTOP=1920x1080 ;;
+            *) DESKTOP=960x540 ;;
+          esac
+
+          echo "Desktop ${DESKTOP} for the ${QUALITY} preset"
+
           read -r DISPLAY_NUMBER < <(
             Xvfb \
               -displayfd 1 \
-              -screen 0 1920x1080x24 \
+              -screen 0 "${DESKTOP}x24" \
               +extension XTEST \
               +extension XFIXES \
               -nolisten tcp
           )
+
+          # Xvfb has no beam and no vblank, but Mesa still holds a swapping
+          # app to a simulated 60 Hz unless it is told not to: with vsync
+          # off a game is limited by the CPU, not by a made-up refresh rate.
+          export vblank_mode=0
+          export __GL_SYNC_TO_VBLANK=0
+          export MESA_VK_WSI_PRESENT_MODE=immediate
 
           export DISPLAY=":$DISPLAY_NUMBER"
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
@@ -293,6 +315,9 @@ jobs:
 
           echo "DISPLAY=$DISPLAY" >> "$GITHUB_ENV"
           echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          echo "vblank_mode=0" >> "$GITHUB_ENV"
+          echo "__GL_SYNC_TO_VBLANK=0" >> "$GITHUB_ENV"
+          echo "MESA_VK_WSI_PRESENT_MODE=immediate" >> "$GITHUB_ENV"
 
           pulseaudio --start --exit-idle-time=-1
 

@@ -110,9 +110,17 @@ async function start() {
 }
 
 function createWindow() {
+	/*
+	 * The runner's desktop can be smaller than a laptop screen — 1024×768
+	 * on Windows, and on Linux the preset's size — so the dashboard is a
+	 * window that fits it rather than a 1280×720 one clipped by its own
+	 * desktop.
+	 */
+	const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+
 	const window = new BrowserWindow({
-		width: 1280,
-		height: 720,
+		width: Math.min(1280, width),
+		height: Math.min(720, height),
 		title: "Remote Desktop",
 		backgroundColor: "#0b0d10",
 		autoHideMenuBar: true,

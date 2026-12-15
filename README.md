@@ -34,9 +34,20 @@ ways to break, and a picture you can play a game on.
 
 **Performance**
 
-- Pointer and scroll events are folded into one message per animation frame.
-  A gaming mouse reports a thousand events a second; sending each one put a
-  queue on a tunnel that also carries the screen, and that queue was lag.
+- Pointer movement is sent the moment it arrives while its channel has room,
+  instead of waiting for the next painted frame, and folded into one message
+  per frame only when the channel backs up. A gaming mouse reports a thousand
+  events a second; a queue of stale positions on a tunnel that also carries
+  the screen is the lag the cursor feels. Scroll stays folded per frame: a
+  wheel has no aim.
+- **The Linux virtual desktop is the preset's size.** 960×540 for gaming
+  instead of a 1080p canvas: a game drawn by Mesa's software rasteriser fills
+  a quarter of the pixels, and the capture is already the size the encoder
+  sends. Mesa's vsync is switched off as well, because Xvfb has no beam to
+  wait for and a simulated 60 Hz is not the display's law.
+- **A `high-refresh` preset for 120 fps.** 640×360 at 120 fps is about the
+  same pixels a second as gaming's 960×540 at 60, so a software encoder can
+  hold it where 960×540 at 120 would fall back to 30.
 - The capture hint is `motion`, not the `detail` that Chromium assumes for a
   screen. Text content wants sharp stills; games want frames.
 - The sender is `maintain-framerate` with a bitrate cap and high priority, so
@@ -47,9 +58,9 @@ ways to break, and a picture you can play a game on.
   When the encoder says it is limited for three seconds, the capture is asked
   for half as many frames, and asked for more once it has room again. The job
   log's `[encoder]` line prints the rate it asked for.
-- **VP8 first for gaming.** A runner has no hardware encoder, and VP8 is the
-  cheapest software one, so the `gaming` preset prefers it; every other preset
-  leaves the choice to Chromium.
+- **VP8 first for the frame-rate presets.** A runner has no hardware encoder,
+  and VP8 is the cheapest software one, so `gaming` and `high-refresh` prefer
+  it; every other preset leaves the choice to Chromium.
 - Codec order is left to Chromium unless a codec is named in the workflow: one
   less SDP to negotiate, and it is Chromium's own choice for screen content.
   The receiver's playout delay and jitter buffer targets are pinned to zero.
@@ -100,7 +111,7 @@ Close the tab to end the session, or stop the workflow run. Press and hold
 | `os` | `windows-latest`, `ubuntu-latest` or `macos-latest`. macOS needs a screen-recording grant that a runner can only be given by writing the TCC database, which the workflow tries and which some images forbid |
 | `runner` | optional: one runner label, not a path, and empty uses `os`. For a GPU, `gpu` if you configured a self-hosted runner with `--labels gpu`, or the name you gave a GPU larger runner — copy the exact label from **Actions → Runners** → ⋯ → **Copy label**. A hosted GPU runner is a Tesla T4; a self-hosted one is whatever that PC has. When this is filled, `os` no longer picks the machine |
 | `username`, `password` | HTTP basic auth for the page and the socket |
-| `quality` | `gaming` (960×540, 60 fps), `low-latency` (720p60), `balanced` (900p60), `sharp` (1080p30) |
+| `quality` | `gaming` (960×540, 60 fps), `high-refresh` (640×360, 120 fps), `low-latency` (720p60), `balanced` (900p60), `sharp` (1080p30) |
 | `fps` | `preset` keeps the preset's frame rate; 60, 90 or 120 lift the cap |
 | `codec` | `auto`, `h264`, `vp8`, `vp9`, `av1` |
 | `turn_url`, `turn_username`, `turn_credential` | optional TURN relay, for when the two ends cannot reach each other directly |
@@ -131,16 +142,24 @@ the same three builds as a release.
   of the pixels of 1080p: the runner's software encoder keeps up, so frames
   arrive on time instead of being dropped to keep the picture sharp. A GitHub
   Windows runner's screen is 1024×768, so this is a small downscale and not a
-  blur.
-- **`fps` lifts the cap** above what the preset asks (60, 90, 120). It only
-  pays off where the runner's display is faster than 60 Hz, which a virtual
-  display usually is not.
+  blur; on Linux the virtual desktop itself is started at the preset's size.
+- **`high-refresh` is the 120 fps preset.** 640×360 at 120 fps is the same
+  pixels a second as gaming's 960×540 at 60, so a runner without a GPU can
+  hold it. When the encoder still cannot keep up it drops the capture rate by
+  itself instead of queueing frames.
+- **`fps` lifts the cap** above what the preset asks (60, 90, 120). A hosted
+  Windows runner's virtual display is 60 Hz and nothing in a workflow raises
+  it. On Linux the desktop is Xvfb, which has no vblank, and the workflow
+  switches Mesa's simulated 60 Hz off as well: there the limit is the encoder
+  and the CPU, not a refresh rate.
 - **Change the picture from the page.** The Picture menu in Settings switches
   presets live: fewer pixels for more frames, or the other way round, without
-  a new run.
+  a new run. On Linux the desktop's size is the size the run started with, so
+  a live switch can lower the resolution below it but cannot raise it above.
+  To start with a bigger desktop, pick the preset in the workflow.
 - **Check the stats strip.** `limited by bandwidth` means the tunnel or the
-  link, `limited by cpu` means the runner is encoding flat out at
-  1024×768 with no GPU; a lower preset is the fix, not a higher bitrate.
+  link, `limited by cpu` means the runner is encoding flat out with no GPU; a
+  lower preset is the fix, not a higher bitrate.
 - **TURN when it never connects.** Without a relay, a viewer behind a
   symmetric NAT and a runner behind another one have no path to each other.
   Any TURN service works: fill in the three `turn_*` inputs.

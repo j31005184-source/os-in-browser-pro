@@ -27,6 +27,19 @@ export const PRESETS = Object.freeze({
 		maxBitrate: 8_000_000
 	}),
 
+	/*
+	 * Twice the frames for slightly fewer pixels a second than gaming:
+	 * 640×360 at 120 fps is about the same work for a software encoder as
+	 * 960×540 at 60, so a runner without a GPU can hold it where asking
+	 * gaming for 120 would fall back to 30.
+	 */
+	"high-refresh": Object.freeze({
+		width: 640,
+		height: 360,
+		frameRate: 120,
+		maxBitrate: 6_000_000
+	}),
+
 	"low-latency": Object.freeze({
 		width: 1280,
 		height: 720,
